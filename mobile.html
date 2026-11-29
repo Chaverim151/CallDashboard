@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.159"; window.M_BUILD = BUILD;
+  var BUILD = "9.160"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -1546,6 +1546,13 @@ html[data-theme="basic"][data-theme] body:not(#hzA):not(#hzB) #m-pg-codes .m-gri
           <span class="m-tile-sub">Videos · Equipment · How-to</span>
         </div>
       </button>
+      <button class="m-tile" data-sec="equip" onclick="hzEqOpen()" style="display:none">   <!-- 12.664 (Sam): 🎒 Equipment Check -->
+        <div class="m-tile-inner">
+          <span class="m-tile-icon">🎒</span>
+          <span class="m-tile-label">Equipment Check</span>
+          <span class="m-tile-sub">Part 800</span>
+        </div>
+      </button>
 
     </div>
   </div>
@@ -2273,7 +2280,7 @@ var HZ_TILES = [
   { k: "rma", l: "RMA Hotline" }, { k: "codes", l: "Access Codes" }, { k: "vehicles", l: "Vehicles" }, { k: "contactsgrp", l: "Contacts" }, { k: "epcr", l: "ePCR" }, { k: "shifts", l: "Night Watch" }, { k: "avail", l: "Availability" }, { k: "rigstatus", l: "Vehicle Status" },
   { k: "contacts", l: "Member Directory" }, { k: "regional", l: "Regional Hatzolah Branches" }, { k: "important", l: "Important Numbers" }, { k: "maps", l: "CAD" }, { k: "education", l: "Education" }, { k: "portal", l: "MC Portal" },
   { k: "service", l: "Service Helpdesk" }, { k: "guide", l: "User Guide" }, { k: "protocols", l: "Protocol Search" },
-  { k: "diverts", l: "Hospital Status" }, { k: "tools", l: "Tools" }, { k: "kb", l: "Knowledge Base" }, { k: "hospital", l: "Hospitals" }, { k: "buildings", l: "Buildings" }, { k: "shuls", l: "Shuls" }, { k: "storage", l: "Storage Room" }
+  { k: "diverts", l: "Hospital Status" }, { k: "tools", l: "Tools" }, { k: "kb", l: "Knowledge Base" }, { k: "equip", l: "Equipment Check" }, { k: "hospital", l: "Hospitals" }, { k: "buildings", l: "Buildings" }, { k: "shuls", l: "Shuls" }, { k: "storage", l: "Storage Room" }
 ];
 var HZ_TILE_ACCESS = null;   // { sec: [roles] } once loaded
 function hzTileDefault(sec, role) {
@@ -2283,6 +2290,7 @@ function hzTileDefault(sec, role) {
   if (["rma", "epcr", "portal", "hospital", "storage"].indexOf(sec) !== -1) return role !== "dispatcher";
   if (sec === "maps" || sec === "calllogs") return role === "dispatcher";   // Captain / Chief are titles now (11.65)
   if (sec === "education") return ["responder", "captain", "chief", "observer"].indexOf(role) !== -1;
+  if (sec === "equip") return ["responder", "captain", "chief", "observer", "backup", "logistics"].indexOf(role) !== -1;   // 12.664
   if (sec === "edispatches" || sec === "diverts") return role === "dispatcher";
   return true;
 }
@@ -2665,6 +2673,7 @@ function mNavCloseOverlay() {
   if (document.getElementById("hz-tools-pop") && typeof hzToolsBack === "function") return hzToolsBack();
   if (document.getElementById("hz-mrep-pop") && typeof hzMrepBack === "function") return hzMrepBack();   // 12.648: 👤 Member reports page
   if (document.getElementById("hz-ds-pop") && typeof hzDsBack === "function") return hzDsBack();   // 12.623: 🗓️ Dispatch Schedule
+  if (document.getElementById("hz-eq-pop") && typeof hzEqBack === "function") return hzEqBack();   // 12.664: 🎒 Equipment Check — dialog → check → close
   if (document.getElementById("hz-kb-pop") && typeof hzKbBack === "function") return hzKbBack();   // 12.607: 📚 Knowledge Base — item → folder → up → close   // 12.316 / 7.67: 🧰 Tools
   var ap = document.getElementById("hz-av-pop"); if (ap && typeof hzAvClose === "function") { var h2 = HZ_AV.hist; HZ_AV.hist = false; hzAvClose(true); return h2 ? "added" : true; }
   if (document.querySelector(".m-disp-sheet.show")) { mCloseAllSheets(); return true; }
@@ -3508,6 +3517,7 @@ function mAccHomeApply() {
   document.body.classList.toggle("hz-is-admin", mCurrentRole === "admin");   // 8.57: admins-only tiles (Reports)
   var eduTile = document.getElementById("m-edu-tile");
   if (eduTile) eduTile.style.display = canEdu ? "" : "none";
+  if (typeof hzEqTileApply === "function") hzEqTileApply();   // 12.664: 🎒 Equipment Check follows "equip.use"
 
   // Show Dispatch tile for dispatcher-capable roles
   var canDispatch = typeof hzCan === "function" ? (hzCan("calls.manage") || hzCan("calls.create")) : (mCurrentRole==="admin"||roles.includes("dispatcher"));   // 9.92: CAD follows Control & Access
@@ -5666,6 +5676,7 @@ function mHandleDeepLink() {
     if (m) history.replaceState(history.state, "", location.pathname + location.search);
     if (id) mOpenTicketDeepLink(id);
     else if (/[#&]dsched/.test(location.hash || "")) { history.replaceState(history.state, "", location.pathname + location.search); setTimeout(function() { if (typeof hzDsOpen === "function") hzDsOpen(); }, 400); }   // 12.623: a shift reminder / request push
+    else if (/[#&]equip/.test(location.hash || "")) { history.replaceState(history.state, "", location.pathname + location.search); setTimeout(function() { if (typeof hzEqOpen === "function") { hzEqOpen(); HZ_EQ.tab = "exp"; } }, 400); }   // 12.664: an expiration reminder push
   } catch (e) {}
 }
 function mOpenTicketDeepLink(id) {
@@ -18510,6 +18521,15 @@ var HZ_PERMS = [
     where: "inside Education",
     on: "add, edit and remove classes, and see everyone's RSVPs and attendance",
     off: "they can attend and RSVP, but not run classes" },
+  // 12.664 (Sam): 🎒 Equipment Check (Part 800) — bag and rig checks, restock list, expiration dates
+  { k: "equip.use", opens: ["equip"], area: "🎒 Equipment Check", l: "Open Equipment Check", def: ["responder", "observer", "captain", "chief", "backup", "logistics"],
+    where: "the Equipment Check tile",
+    on: "check bags and ambulances (Present / Missing), see the restock list and the expiration dates",
+    off: "the Equipment Check tile is hidden" },
+  { k: "equip.manage", screens: ["equip"], area: "🎒 Equipment Check", l: "Manage Equipment Check", def: [], adminTab: "equip",
+    where: "Admin ▸ Equipment Check (desktop Admin panel)",
+    on: "change the bag and rig lists and the items with expiration dates, assign vehicles to units and bags to vehicles, and set the expiration reminders",
+    off: "they can still do checks; the lists and assignments stay as they are" },
   // 12.607 (Sam): 📚 Knowledge Base — folders / material, and which roles see each folder
   { k: "kb.manage", screens: ["kb"], area: "📚 Knowledge Base", l: "Manage the Knowledge Base", def: [], adminTab: "kb",
     where: "Admin ▸ Knowledge Base (desktop Admin panel) — the tile itself only shows the material",
@@ -18585,7 +18605,7 @@ function hzAdminTabsFor() {
 }
 // 12.568 / 9.92: tiles that need a permission. Only once one of these permissions has been SAVED does it hide the
 // tile (before that the tile grid decides, exactly as before).
-var HZ_TILE_PERMS = { education: ["education.view"], newcall: ["calls.create"] };   // 12.569: the CAD tile follows its place (Hidden / View only / Change), not calls.manage
+var HZ_TILE_PERMS = { education: ["education.view"], newcall: ["calls.create"], equip: ["equip.use"] };   // 12.569: the CAD tile follows its place (Hidden / View only / Change), not calls.manage
 function hzTilePermOk(sec) {
   var ps = HZ_TILE_PERMS[sec]; if (!ps || hzIsAdminNow()) return true;
   if (!ps.some(hzAccessSaved)) return true;
@@ -19783,6 +19803,562 @@ function hzKbCss() {
     + P + ".hz-kb-roles input{width:18px;height:18px;accent-color:#d4a017}";
   document.head.appendChild(s);
 }
+</script>
+<script id="hz-equip-js">
+/* ══ 12.664 / 9.160 (Sam): 🎒 EQUIPMENT CHECK — "Part 800" bag checks and rig checks (same code in both apps) ══════════════
+   Who: Control & Access "equip.use" (responders, titles, Logistics; admins always). "equip.manage" / admins: Admin ▸ Equipment Check.
+   What gets checked (Admin ▸ Fleet ▸ Vehicles & Equipment holds the things themselves — collection "vehicles"):
+     • a bag   = vehicles/{id} type "jumpbag": the BAG list. assignedTo = the vehicle it lives in, unit = the member it belongs to.
+     • a rig   = vehicles/{id} type "vehicle" that is an ambulance (mRigKind "rig"): the RIG list.
+     • an ERV  = vehicles/{id} type "vehicle", not an ambulance: no check of its own — its bags are checked. unit = the member it's assigned to.
+   Who restocks (Sam: "each member is responsible to restock his bag"): a bag → its own unit, else the unit of the ERV it lives in;
+     a bag in an ambulance, an unassigned bag, and every rig → Logistics.
+   Firestore:
+     appdata/equipCheck   { bagTxt, rigTxt (the lists, one line each: "## Section", "Item (qty)", "? Yes/No question"),
+                            perishBag [names], perishRig [names], remind { days [30, 7, 0], every 7 (days while expired, 0 = once) } }
+     equipChecks/{auto}   { kind bag|rig, target, targetName, uid, unit, name, at (ms), sections [{ name, items [{ n, q, ok }], checks [{ q, a yes|no }], notes }],
+                            missing [{ s, n, q }], no [question], perish [{ n, exp }] }
+     equipRestock/{target__key} { target, targetName, kind, s, n, q, owner (unit or "logistics"), open, addedAt, addedBy, checkId, doneAt, doneBy }
+     equipExpiry/{target__key}  { target, targetName, kind, n, exp "YYYY-MM-DD", owner, setAt, setBy, remindedFor [keys] (server) }
+   Server: equipReadDate (Gemini reads the expiration date off a photo), equipTick (daily 09:00 — expiration reminders, How It's Sent ▸ 🎒 equipExpiry).
+   Phone Back key: dialog → check form → close. */
+var HZ_EQ = { tab: "check", me: null, cfg: null, veh: {}, targets: [], last: {}, restock: [], exp: {}, form: null, hist: false, allRestock: false };
+function hzEqEsc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+// ── the lists Sam gave (12.664) — admins change them in Admin ▸ Equipment Check ──
+var HZ_EQ_BAG_TXT = [
+  "## AED", "AED Unit w/Valid In-Service Indicator (1)", "Pads - Connected (1)", "Manual Shaving Razor (1)", "PED Key (1)", "? AED Tested", "? Pads In-Date",
+  "## Jump Bag", "O2 Tank - Secured - w/min 1000 psi (1)", "BP Cuff - Adult (1)", "BP Cuff - Lg Adult (1)", "Stethoscope (1)", "Pulse Oximeter w/Battery Indicator (1)",
+  "Glucometer Kit - Complete (1)", "NRB - Adult (2)", "NRB - PED (1)", "Nebulizer (2)", "NC - Adult (2)", "NC - PED (1)", "C-PAP (1)", "High Risk Kit (2)", "N95 (3)",
+  "Surgical Mask (4)", "Gloves - Medium (6 pairs)", "Gloves - Large (6 pairs)", "Emesis Bag (2)", "Ring Cutter (1)", "Trauma Shears (1)", "Penlight - Working (1)",
+  "Triangular Bandages (3)", "4 x 4 (6)", "5 x 9 (2)", "Multi-Trauma (1)", "Burn Sheet (1)", "OB Kit (1)", "Roller Gauze - 3\" (2)", "Saline Flush - 10 mL (2)", "Burn-Gel (1)",
+  "Quick-Clot (1)", "Tourniquet (1)", "Sam Splint (1)", "Cold Packs (2)", "Chest Seal (1)", "Tic Removal Kit (1)", "Hand-Held Suction (1)", "OPA Kit - Complete (1)",
+  "NPA Kit - Complete (1)", "BVM - Adult (1)", "BVM - Child (1)",
+  "? BVMs Opened and Tested (NOT the Military adult in a can) and Ability to Expand and Contract Properly Has Been Confirmed", "? Pulse Oximeter Tested and Battery Level at 50% or Better",
+  "## Jump Bag Meds", "Oral Glucose (2)", "Aspirin (12 Tablets)", "Epi Auto-Injector - Adult (1)", "Epi Auto-Injector - PED (1)", "Albuterol (2)", "Narcan (1)", "Nebulizer Saline (2)", "? All Meds In-Date",
+  "## Glucometer", "Glucometer (1)", "Lancets (4)", "Alcohol Prep Pads (6)", "Test Strips (6)", "? Glucometer Calibrated", "? Alcohol Prep Pads in Date", "? Test Strips in Date", "? Battery Level at 50% or Better"
+].join("\n");
+var HZ_EQ_RIG_TXT = [
+  "## O2 & O2 Delivery", "CPAP (2)", "BVM - Adult (1)", "BVM - Child (1)", "BVM - Infant (1)", "NRB - Adult (4)", "NRB - PED (3)", "NC - Adult (4)", "NC - PED (3)", "Nebulizer (2)",
+  "O2 Tank - Stretcher (min 800 psi)", "O2 Tank - Spare (2 Sealed)", "O2 Tank - Main (min 800 psi)",
+  "## Airway Management", "OPA Kit - Complete (1)", "NPA Kit - Complete (1)", "NPA Lube (3)", "Suction Unit w/Catheter & Tubing (2)", "Suction Canister - Spare (1)", "Suction Tubing - Spare (1)",
+  "Suction Catheter - Rigid - Spare (2)", "Suction Catheter - Size 8 Fr (4)", "Suction Catheter - Size 18 Fr (4)", "Infant Build Syringe (1)", "? Suction Unit #1 Tested", "? Suction Unit #2 Tested",
+  "## Trauma", "Roller Gauze - 3-inch (12)", "Tape - 1-inch (3)", "4 x 4 (25)", "5 x 9 (10)", "Multi-Trauma (4)", "Triangular Bandage (12)", "Burn Sheet (4)", "OB Kit (2)", "Ring Cutter (1)",
+  "Trauma Shears (2)", "Chest Seal/Occlusive Dressing (4)", "Sam Splint (2)", "Padded Arm Splint (4)", "Padded Leg Splint (4)", "Traction Splint - Complete - Adult (1)", "Traction Splint - Complete - PED (1)",
+  "Adjustable C-Collar - Adult (3)", "Adjustable C-Collar - PED (2)", "Band-Aids (25)", "Quick-Clot (2)", "Tourniquet (2)", "Ice Pack (6)", "Burn-Gel (2)", "Sterile Saline - 1 Liter (2)",
+  "## Rig Meds", "Oral Glucose (2)", "Aspirin (12 Tablets)", "Epi Auto-Injector - Adult (1)", "Epi Auto-Injector - PED (1)", "Albuterol (2)", "Narcan (1)", "Nebulizer Saline (2)", "? All Meds In-Date",
+  "## Assessment", "Pulse Oximeter w/Battery Indicator (1)", "Spare Batteries for Pulse Oximeter (1)", "Glucometer Kit - Complete (1)", "Penlight - Working (2)", "Thermometer (1)", "Thermometer Probe Covers (6)",
+  "BP Cuff - Large Adult (1)", "BP Cuff - Adult (1)", "BP Cuff - PED (1)", "Stethoscope (1)", "? Pulse Oximeter Tested, and Battery Level at 50% or Better",
+  "## Transport & Extrication", "Stretcher (1)", "Stair Chair (1)", "Longboard (1)", "Scoop (1)", "Reeves (1)", "KED (1)", "Head Immobilizer (2)", "Binder Lift (1)", "Sheets (4)", "Blankets (4)", "Pillows (4)",
+  "? The STRETCHER - has 1 chest strap, 1 waist strap, 1 leg strap, and 2 shoulder-to-waist crossed straps", "? The STAIR CHAIR - has 1 waist strap, 2 shoulder-to-waist crossed straps, and 1 foot strap",
+  "? The SCOOP - has 1 chest strap, 1 waist strap, and 1 leg strap", "? The LONGBOARD - has 1 chest strap, 1 waist strap, and 1 leg strap",
+  "## Safety", "Helmets (2)", "Safety Coats (2)", "Safety Goggles (2)", "Vests (3)", "Road Flares - Traditional (3)", "Road Flares - LED (3)", "Fire Extinguisher (1)", "? Fire Extinguisher In-Date", "? Road Flares - LED - Tested",
+  "## BSI & BPP", "Gloves - M (1)", "Gloves - L (1)", "Gloves - XL (1)", "Emesis Bags (4)", "N-95 Masks (10)", "Surgical Masks (10)", "High Risk Kits (3)", "Gowns (3)", "Germicidal Wipes (1)", "Red Bags (4)",
+  "## AED", "AED Unit w/Valid In-Service Indicator (1)", "Pads - Connected (1)", "Pads - Spare (1)", "Manual Shaving Razor (1)", "PED Key (1)", "? AED Tested", "? Pads In-Date",
+  "## LUCAS (Thumper)", "Piston Compression Unit (1)", "Back Plate (1)", "Neck Strap w/Two intact Male Buckles (1)", "Neck Strap w/Intact Female Buckles (2, one on each side of compression unit)",
+  "Wrist Straps (2, one on each side of compression unit)", "Suction Cup (2, one on piston, one spare)", "Battery (3, one on compression unit, one spare in case, one in wall charger)",
+  "? LUCAS Unit Battery Tested (Less Than 3 Bars Should be Swapped)", "? LUCAS Spare Battery (Mounted on Wall Charger w/Green Indicator)",
+  "## Jump Bag", "? Jump Bag present", "? Jump Bag in good condition",
+  "## IPADs", "? Have you Successfully Logged into iPad-1 and Downloaded the Configuration", "? Have you Successfully Logged into iPad-2 and Downloaded the Configuration", "? Is Each iPad Charging When on the Base",
+  "## Glucometer", "Glucometer (1)", "Lancets (4)", "Alcohol Prep Pads (6)", "Test Strips (6)", "? Glucometer Calibrated", "? Alcohol Prep Pads in Date", "? Test Strips in Date", "? Battery Level at 50% or Better",
+  "## Stryker Power-Load"
+].join("\n");
+// Sam's list of things that have an expiration date (numbered when there is more than one of them)
+var HZ_EQ_PERISH = ["AED Pads", "Albuterol-1", "Albuterol-2", "Aspirin", "Burn-Gel", "Epi-Pen - Adult", "Epi-Pen - PED", "Glucometer Test Strips", "Narcan",
+  "Nebulizer Saline-1", "Nebulizer Saline-2", "Oral Glucose-1", "Oral Glucose-2", "Quick-Clot", "Saline Flush-1", "Saline Flush-2"];
+// "## Section" / "Item (qty)" / "? Question" → [{ name, items [{ n, q }], checks [q] }]
+function hzEqParse(txt) {
+  var out = [], cur = null;
+  String(txt || "").split(/\r?\n/).forEach(function(line) {
+    var l = line.replace(/\s+/g, " ").trim(); if (!l) return;
+    if (/^#+/.test(l)) { cur = { name: l.replace(/^#+\s*/, "") || "Section", items: [], checks: [] }; out.push(cur); return; }
+    if (!cur) { cur = { name: "Items", items: [], checks: [] }; out.push(cur); }
+    if (/^\?/.test(l)) { var q = l.replace(/^\?\s*/, ""); if (q) cur.checks.push(q); return; }
+    var m = l.match(/^(.*?)\s*\(([^()]*)\)\s*$/);
+    cur.items.push(m && m[1] ? { n: m[1].trim(), q: m[2].trim() } : { n: l, q: "" });
+  });
+  return out;
+}
+function hzEqList(kind) { var c = HZ_EQ.cfg || {}; return hzEqParse(kind === "rig" ? (c.rigTxt || HZ_EQ_RIG_TXT) : (c.bagTxt || HZ_EQ_BAG_TXT)); }
+function hzEqPerishList(kind) { var c = HZ_EQ.cfg || {}, a = kind === "rig" ? c.perishRig : c.perishBag; return Array.isArray(a) && a.length ? a : HZ_EQ_PERISH.slice(); }
+function hzEqRemind() { var r = (HZ_EQ.cfg && HZ_EQ.cfg.remind) || {}; return { days: Array.isArray(r.days) && r.days.length ? r.days.map(Number).filter(function(n) { return n >= 0 && n <= 365; }) : [30, 7, 0], every: r.every == null ? 7 : Number(r.every) || 0 }; }
+function hzEqKey(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "x"; }
+// ── dates (New York) ──
+function hzEqToday() { try { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 10); } }
+function hzEqDays(ymd) { if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd || "")) return null; var t = hzEqToday(); return Math.round((Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10)) - Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10))) / 86400000); }
+function hzEqMdy(ymd) { return /^\d{4}-\d{2}-\d{2}$/.test(ymd || "") ? ymd.slice(5, 7) + "-" + ymd.slice(8, 10) + "-" + ymd.slice(0, 4) : ""; }
+function hzEqStatus(ymd) {   // { cls, txt } — Sam's list reads "In Date" / "Expired 81 days ago"
+  var d = hzEqDays(ymd); if (d == null) return { cls: "none", txt: "No date yet" };
+  var soon = Math.max.apply(null, hzEqRemind().days.concat([0]));
+  if (d < 0) return { cls: "bad", txt: "Expired " + (-d) + (d === -1 ? " day" : " days") + " ago" };
+  if (d === 0) return { cls: "bad", txt: "Expires today" };
+  if (d <= soon) return { cls: "soon", txt: "Expires in " + d + (d === 1 ? " day" : " days") };
+  return { cls: "ok", txt: "In Date" };
+}
+function hzEqWhen(ms) { if (!ms) return ""; var ymd = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)); var hm = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(ms)); return hzEqMdy(ymd) + " " + hm; }
+// ── who / what ──
+function hzEqCanUse() { return typeof hzCan === "function" ? hzCan("equip.use") : true; }
+function hzEqIsAdmin() { return !!(HZ_EQ.me && HZ_EQ.me.roles.indexOf("admin") !== -1); }
+function hzEqIsLog() { return !!(HZ_EQ.me && (HZ_EQ.me.roles.indexOf("logistics") !== -1 || hzEqIsAdmin())); }
+function hzEqTileApply() {   // the home tile follows Control & Access "equip.use"
+  var ok = hzEqCanUse();
+  document.querySelectorAll('.m-tile[data-sec="equip"], .big-btn[data-sec="equip"]').forEach(function(t) { if (typeof HZ_TILE_ACCESS !== "undefined" && HZ_TILE_ACCESS && Array.isArray(HZ_TILE_ACCESS.equip)) return; t.style.display = ok ? "" : "none"; });
+}
+function hzEqLoadMe() {
+  var u = firebase.auth().currentUser; if (!u) return Promise.resolve();
+  return db.collection("users").doc(u.uid).get().then(function(s) {
+    var d = s.exists ? s.data() : {};
+    var roles = [d.role].concat(Array.isArray(d.roles) ? d.roles : []).map(function(r) { return String(r || "").toLowerCase(); });
+    HZ_EQ.me = { uid: u.uid, unit: d.unit || "", name: ((d.firstName || "") + " " + (d.lastName || "")).trim(), roles: roles };
+  }).catch(function() { HZ_EQ.me = { uid: u.uid, unit: "", name: "", roles: [] }; });
+}
+function hzEqKindOf(v, id) {
+  if (v.type === "jumpbag") return "bag";
+  if (v.type !== "vehicle" && v.type !== "erv") return "";
+  var k = typeof mRigKind === "function" ? mRigKind(v, id) : (/erv/i.test(id) ? "erv" : "rig");
+  return k === "erv" ? "erv" : "rig";
+}
+function hzEqOwner(t) {   // who restocks it: a unit, or "logistics"
+  if (t.kind === "rig") return "logistics";
+  if (t.kind === "bag") {
+    if (t.unit) return t.unit;
+    var v = t.assignedTo && HZ_EQ.vehById[t.assignedTo];
+    if (v && v.kind === "erv" && v.unit) return v.unit;
+    return "logistics";
+  }
+  return t.unit || "logistics";
+}
+function hzEqOwnerTxt(o) { return o === "logistics" ? "Logistics" : (HZ_EQ.me && o === HZ_EQ.me.unit ? "you (" + o + ")" : o); }
+function hzEqMine(o) { return !!HZ_EQ.me && ((HZ_EQ.me.unit && o === HZ_EQ.me.unit) || (o === "logistics" && hzEqIsLog())); }
+function hzEqLoad() {
+  var p1 = db.collection("appdata").doc("equipCheck").get().then(function(s) { HZ_EQ.cfg = s.exists ? (s.data() || {}) : {}; }).catch(function() { HZ_EQ.cfg = {}; });
+  var p2 = db.collection("vehicles").get().then(function(snap) {
+    var all = [], byId = {};
+    snap.forEach(function(d) { var v = d.data() || {}, id = v.id || d.id, k = hzEqKindOf(v, id); if (!k) return; var t = { doc: d.id, id: id, kind: k, unit: v.unit || "", assignedTo: v.assignedTo || "" }; all.push(t); byId[id] = t; });
+    HZ_EQ.vehById = byId;
+    all.forEach(function(t) { t.owner = hzEqOwner(t); });
+    all.sort(function(a, b) { return String(a.id).localeCompare(String(b.id), undefined, { numeric: true }); });
+    HZ_EQ.targets = all;
+  }).catch(function() { HZ_EQ.targets = []; HZ_EQ.vehById = {}; });
+  var p3 = db.collection("equipChecks").orderBy("at", "desc").limit(300).get().then(function(snap) {
+    var last = {}; snap.forEach(function(d) { var c = d.data(); if (!last[c.target] || (c.at || 0) > (last[c.target].at || 0)) last[c.target] = c; }); HZ_EQ.last = last;
+  }).catch(function() { HZ_EQ.last = {}; });
+  var p4 = db.collection("equipRestock").where("open", "==", true).get().then(function(snap) { var a = []; snap.forEach(function(d) { a.push(Object.assign({ id: d.id }, d.data())); }); HZ_EQ.restock = a; }).catch(function() { HZ_EQ.restock = []; });
+  var p5 = db.collection("equipExpiry").get().then(function(snap) { var m = {}; snap.forEach(function(d) { m[d.id] = Object.assign({ id: d.id }, d.data()); }); HZ_EQ.exp = m; }).catch(function() { HZ_EQ.exp = {}; });
+  return Promise.all([p1, p2, p3, p4, p5]);
+}
+// ── open / close / back ──
+function hzEqOpen() {
+  if (typeof hzTlCss === "function") hzTlCss();
+  if (typeof hzKbCss === "function") hzKbCss();
+  hzEqCss();
+  var o = document.getElementById("hz-eq-pop");
+  if (!o) { o = document.createElement("div"); o.id = "hz-eq-pop"; document.body.appendChild(o); }
+  var bot = 0; ["m-test-global-banner", "sys-test-global-banner"].forEach(function(id) { var bn = document.getElementById(id); if (!bn || getComputedStyle(bn).display === "none") return; var r = bn.getBoundingClientRect(); if (r.height > 0) bot = Math.max(bot, r.bottom); });
+  o.style.paddingTop = bot ? Math.ceil(bot) + "px" : "";
+  if (!HZ_EQ.hist && typeof mNav !== "undefined" && typeof mNavState === "function") { try { history.pushState(Object.assign({}, mNavState(), { hzOv: "eq" }), ""); HZ_EQ.hist = true; } catch (e) {} }
+  HZ_EQ.form = null; HZ_EQ.tab = "check";
+  o.innerHTML = '<div class="hz-tl-box hz-eq-box"><div class="hz-tl-top"><button class="hz-pop-back" onclick="hzEqBackBtn()">← Back</button><b style="flex:1">🎒 Equipment Check</b></div><div class="hz-tl-body"><div class="hz-kb-empty">Loading…</div></div></div>';
+  hzEqLoadMe().then(hzEqLoad).then(hzEqDraw);
+}
+function hzEqClose(fromBack) {
+  hzEqDlgClose();
+  var o = document.getElementById("hz-eq-pop"); if (o) o.remove();
+  HZ_EQ.form = null;
+  if (HZ_EQ.hist) { HZ_EQ.hist = false; if (!fromBack && history.state && history.state.hzOv === "eq" && typeof mNav !== "undefined") { mNav.skipPop++; history.back(); } }
+}
+function hzEqUp() {   // one step back inside; false = already at the top
+  if (hzEqDlgClose()) return true;
+  if (HZ_EQ.form) { hzEqLeaveForm(); return true; }
+  return false;
+}
+function hzEqLeaveForm() {
+  var f = HZ_EQ.form; if (!f) return;
+  var started = Object.keys(f.items).length || Object.keys(f.ans).length;
+  if (!started) { HZ_EQ.form = null; hzEqDraw(); return; }
+  hzEqDlg("Leave this check?", '<div class="hz-eq-note">What you marked so far is not saved.</div>', [["Keep checking", "hzEqDlgClose()", ""], ["Leave without saving", "hzEqDlgClose();HZ_EQ.form=null;hzEqDraw()", "red"]]);
+}
+function hzEqBack() {   // phone Back key
+  if (hzEqUp()) { try { history.pushState(Object.assign({}, mNavState(), { hzOv: "eq" }), ""); HZ_EQ.hist = true; } catch (e) {} return "added"; }
+  var h = HZ_EQ.hist; HZ_EQ.hist = false; hzEqClose(true); return h ? "added" : true;
+}
+function hzEqBackBtn() { if (!hzEqUp()) hzEqClose(); }
+// ── in-app dialog ──
+function hzEqDlg(title, html, buttons) {
+  hzEqDlgClose();
+  var d = document.createElement("div"); d.id = "hz-eq-dlg";
+  d.innerHTML = '<div class="hz-eq-dlgbox" role="dialog" aria-label="' + hzEqEsc(title) + '"><div class="hz-eq-dlgh">' + hzEqEsc(title) + '</div>' + html
+    + '<div class="hz-eq-dlgbtns">' + (buttons || [["OK", "hzEqDlgClose()", ""]]).map(function(b) { return '<button class="hz-eq-btn ' + (b[2] || "") + '" onclick="' + b[1] + '">' + b[0] + '</button>'; }).join("") + '</div></div>';
+  document.body.appendChild(d);
+}
+function hzEqDlgClose() { var d = document.getElementById("hz-eq-dlg"); if (d) { d.remove(); return true; } return false; }
+// ── main screen ──
+function hzEqDraw() {
+  var o = document.getElementById("hz-eq-pop"); if (!o) return;
+  var body;
+  if (HZ_EQ.form) body = hzEqFormHtml();
+  else {
+    var myRs = HZ_EQ.restock.filter(function(r) { return hzEqMine(r.owner); }).length;
+    var myExp = hzEqExpRows().filter(function(x) { return x.st.cls === "bad" || x.st.cls === "soon"; }).length;
+    var tabs = [["check", "Check equipment", 0], ["restock", "Restock list", myRs], ["exp", "Expiration dates", myExp]];
+    body = '<div class="hz-eq-tabs">' + tabs.map(function(t) { return '<button class="' + (HZ_EQ.tab === t[0] ? "on" : "") + '" onclick="HZ_EQ.tab=\'' + t[0] + '\';hzEqDraw()">' + t[1] + (t[2] ? ' <span class="n">' + t[2] + '</span>' : '') + '</button>'; }).join("") + '</div>'
+      + (HZ_EQ.tab === "restock" ? hzEqRestockHtml() : HZ_EQ.tab === "exp" ? hzEqExpHtml() : hzEqPickHtml());
+  }
+  var keep = o.querySelector(".hz-tl-body"), st = keep ? keep.scrollTop : 0;
+  var title = HZ_EQ.form ? (HZ_EQ.form.kind === "rig" ? "🚑 Rig check · " : "🎒 Bag check · ") + hzEqEsc(HZ_EQ.form.t.id) : "🎒 Equipment Check";
+  o.innerHTML = '<div class="hz-tl-box hz-eq-box"><div class="hz-tl-top"><button class="hz-pop-back" onclick="hzEqBackBtn()">← Back</button><b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + title + '</b></div>'
+    + '<div class="hz-tl-body"><div class="hz-eq-wrap">' + body + '</div></div></div>';
+  if (st && !HZ_EQ.scrollTop0) { var nb = o.querySelector(".hz-tl-body"); if (nb) nb.scrollTop = st; }
+  HZ_EQ.scrollTop0 = false;
+}
+function hzEqTargetRow(t) {
+  var l = HZ_EQ.last[t.doc] || HZ_EQ.last[t.id];
+  var where = t.kind === "rig" ? "Ambulance — rig check" : (t.assignedTo ? "In " + hzEqEsc(t.assignedTo) : (t.unit ? "Personal bag" : "Bag"));
+  var open = HZ_EQ.restock.filter(function(r) { return r.target === t.doc; }).length;
+  var bad = hzEqExpRows().filter(function(x) { return x.t.doc === t.doc && x.st.cls === "bad"; }).length;
+  return '<button class="hz-eq-target" onclick="hzEqStart(\'' + hzEqEsc(t.doc) + '\')"><span class="ic">' + (t.kind === "rig" ? "🚑" : "🎒") + '</span><span class="w"><b>' + hzEqEsc(t.id) + '</b>'
+    + '<small>' + where + ' · restocked by ' + hzEqEsc(hzEqOwnerTxt(t.owner)) + '</small>'
+    + '<small>' + (l ? "Last checked " + hzEqWhen(l.at) + " by " + hzEqEsc(l.unit || l.name || "") : "Not checked yet") + '</small></span>'
+    + (open ? '<span class="tag red">' + open + ' to restock</span>' : '') + (bad ? '<span class="tag red">' + bad + ' expired</span>' : '') + '<span class="go">›</span></button>';
+}
+function hzEqPickHtml() {
+  var T = HZ_EQ.targets.filter(function(t) { return t.kind !== "erv"; });
+  if (!T.length) return '<div class="hz-kb-empty">No bags or ambulances are set up yet. An admin adds them in Admin ▸ Fleet ▸ Vehicles & Equipment.</div>';
+  var mine = T.filter(function(t) { return HZ_EQ.me && HZ_EQ.me.unit && t.owner === HZ_EQ.me.unit; });
+  var rigs = T.filter(function(t) { return t.kind === "rig" && mine.indexOf(t) === -1; });
+  var other = T.filter(function(t) { return t.kind === "bag" && mine.indexOf(t) === -1; });
+  var h = '<div class="hz-eq-note">Pick what you are checking. Mark every item <b>Present</b> or <b>Missing</b> — missing items go on the restock list of whoever restocks that bag or rig.</div>';
+  if (mine.length) h += '<div class="hz-eq-h">Your equipment</div>' + mine.map(hzEqTargetRow).join("");
+  if (rigs.length) h += '<div class="hz-eq-h">Ambulances</div>' + rigs.map(hzEqTargetRow).join("");
+  if (other.length) h += '<div class="hz-eq-h">Other bags</div>' + other.map(hzEqTargetRow).join("");
+  return h;
+}
+// ── the check form ──
+function hzEqStart(doc) {
+  var t = HZ_EQ.targets.filter(function(x) { return x.doc === doc; })[0]; if (!t) return;
+  var kind = t.kind === "rig" ? "rig" : "bag", perish = {};
+  hzEqPerishList(kind).forEach(function(n) { var e = HZ_EQ.exp[t.doc + "__" + hzEqKey(n)]; perish[n] = (e && e.exp) || ""; });
+  HZ_EQ.form = { t: t, kind: kind, list: hzEqList(kind), items: {}, ans: {}, notes: {}, perish: perish, perish0: JSON.parse(JSON.stringify(perish)) };
+  HZ_EQ.scrollTop0 = true; hzEqDraw();
+}
+function hzEqLeft() {
+  var f = HZ_EQ.form, n = 0; if (!f) return 0;
+  f.list.forEach(function(s, si) { s.items.forEach(function(it, ii) { if (!((si + "|" + ii) in f.items)) n++; }); s.checks.forEach(function(q, qi) { if (!((si + "|" + qi) in f.ans)) n++; }); });
+  return n;
+}
+function hzEqFormHtml() {
+  var f = HZ_EQ.form, t = f.t;
+  var h = '<div class="hz-eq-note">Restocked by <b>' + hzEqEsc(hzEqOwnerTxt(t.owner)) + '</b>. Tap <b>Present</b> or <b>Missing</b> on every item, and answer every question. Missing items are added to the restock list when you save.</div>';
+  f.list.forEach(function(s, si) {
+    h += '<div class="hz-eq-sec"><div class="hz-eq-sech"><b>' + hzEqEsc(s.name) + '</b>' + (s.items.length ? '<button class="hz-eq-btn sm" onclick="hzEqAllPresent(' + si + ')">✓ All present</button>' : '') + '</div>';
+    s.items.forEach(function(it, ii) {
+      var k = si + "|" + ii, v = f.items[k];
+      h += '<div class="hz-eq-item' + (v === false ? ' miss' : v === true ? ' ok' : '') + '"><div class="w"><b>' + hzEqEsc(it.n) + '</b>' + (it.q ? '<small>Need: ' + hzEqEsc(it.q) + '</small>' : '') + '</div>'
+        + '<button class="hz-eq-pm' + (v === true ? ' on ok' : '') + '" onclick="hzEqMark(\'' + k + '\',true)">✓ Present</button>'
+        + '<button class="hz-eq-pm' + (v === false ? ' on miss' : '') + '" onclick="hzEqMark(\'' + k + '\',false)">✕ Missing</button></div>';
+    });
+    s.checks.forEach(function(q, qi) {
+      var k = si + "|" + qi, v = f.ans[k];
+      h += '<div class="hz-eq-item q' + (v === "no" ? ' miss' : v === "yes" ? ' ok' : '') + '"><div class="w"><b>' + hzEqEsc(q) + '</b></div>'
+        + '<button class="hz-eq-pm' + (v === "yes" ? ' on ok' : '') + '" onclick="hzEqAns(\'' + k + '\',\'yes\')">Yes</button>'
+        + '<button class="hz-eq-pm' + (v === "no" ? ' on miss' : '') + '" onclick="hzEqAns(\'' + k + '\',\'no\')">No</button></div>';
+    });
+    h += '<textarea class="hz-eq-notes" rows="2" placeholder="Notes on ' + hzEqEsc(s.name) + ' (optional)" oninput="HZ_EQ.form.notes[' + si + ']=this.value">' + hzEqEsc(f.notes[si] || "") + '</textarea></div>';
+  });
+  var pl = Object.keys(f.perish);
+  if (pl.length) {
+    h += '<div class="hz-eq-sec"><div class="hz-eq-sech"><b>🧪 Medications &amp; expiring items</b></div><div class="hz-eq-note">Check each expiration date. Type it, or tap 📷 and take a clear picture of the date — Gemini reads it for you.</div>';
+    pl.forEach(function(n, pi) {
+      var st = hzEqStatus(f.perish[n]);
+      h += '<div class="hz-eq-item exp ' + st.cls + '"><div class="w"><b>' + hzEqEsc(n) + '</b><small class="st">' + st.txt + (f.perish[n] ? ' · ' + hzEqMdy(f.perish[n]) : '') + '</small></div>'
+        + '<input type="date" class="hz-eq-date" value="' + hzEqEsc(f.perish[n]) + '" onchange="hzEqSetDate(' + pi + ',this.value)" aria-label="Expiration date — ' + hzEqEsc(n) + '">'
+        + '<button class="hz-eq-pm cam" title="Read the date from a picture" onclick="hzEqPhoto(' + pi + ')">📷</button></div>';
+    });
+    h += '</div>';
+  }
+  var left = hzEqLeft();
+  h += '<div class="hz-eq-save"><button class="hz-eq-btn green big" onclick="hzEqSave()">💾 Save check' + (left ? ' (' + left + ' left)' : '') + '</button></div>';
+  return h;
+}
+function hzEqMark(k, v) { HZ_EQ.form.items[k] = v; hzEqDraw(); }
+function hzEqAns(k, v) { HZ_EQ.form.ans[k] = v; hzEqDraw(); }
+function hzEqAllPresent(si) { var f = HZ_EQ.form; f.list[si].items.forEach(function(it, ii) { f.items[si + "|" + ii] = true; }); hzEqDraw(); }
+function hzEqSetDate(pi, v) { var f = HZ_EQ.form, n = Object.keys(f.perish)[pi]; if (n == null) return; f.perish[n] = /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : ""; hzEqDraw(); }
+// 📷 → shrink the picture → server equipReadDate (Gemini) → confirm in an in-app dialog
+function hzEqPhoto(pi) {
+  var inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.setAttribute("capture", "environment"); inp.style.display = "none";
+  inp.onchange = function() { var file = inp.files && inp.files[0]; inp.remove(); if (file) hzEqReadFile(pi, file); };
+  document.body.appendChild(inp); inp.click();
+}
+function hzEqShrink(file) {
+  return new Promise(function(res, rej) {
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function() {
+      var max = 1400, w = img.naturalWidth, h = img.naturalHeight, r = Math.min(1, max / Math.max(w, h));
+      var c = document.createElement("canvas"); c.width = Math.round(w * r); c.height = Math.round(h * r);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      res(c.toDataURL("image/jpeg", 0.85).split(",")[1]);
+    };
+    img.onerror = function() { URL.revokeObjectURL(url); rej(new Error("That picture couldn't be opened.")); };
+    img.src = url;
+  });
+}
+function hzEqReadFile(pi, file) {
+  var f = HZ_EQ.form, n = f && Object.keys(f.perish)[pi]; if (n == null) return;
+  hzEqDlg("📷 Reading the date…", '<div class="hz-eq-note">Gemini is reading the expiration date on <b>' + hzEqEsc(n) + '</b>.</div>', [["Cancel", "hzEqDlgClose()", ""]]);
+  var call = typeof hzRelay === "function" ? hzRelay : (typeof mRelay === "function" ? mRelay : null);
+  hzEqShrink(file).then(function(b64) {
+    if (!call) throw new Error("The server isn't reachable from here.");
+    return call("equipReadDate", { img: b64, mime: "image/jpeg", item: n });
+  }).then(function(r) {
+    if (!document.getElementById("hz-eq-dlg") || !HZ_EQ.form) return;
+    var d = r && /^\d{4}-\d{2}-\d{2}$/.test(r.date || "") ? r.date : "";
+    if (!d) { hzEqDlg("No date found", '<div class="hz-eq-note">Gemini couldn\'t find an expiration date in that picture' + (r && r.read ? ' (it read: “' + hzEqEsc(r.read) + '”)' : '') + '. Try again closer, with the date in focus — or type the date.</div>', [["OK", "hzEqDlgClose()", ""], ["📷 Try again", "hzEqDlgClose();hzEqPhoto(" + pi + ")", "gold"]]); return; }
+    hzEqDlg("Use this date?", '<div class="hz-eq-big">' + hzEqMdy(d) + '</div><div class="hz-eq-note">' + hzEqEsc(n) + (r.read ? ' — the label says “' + hzEqEsc(r.read) + '”' : '') + (r.monthOnly ? '. Only a month was printed, so the last day of that month is used.' : '') + '</div>',
+      [["Cancel", "hzEqDlgClose()", ""], ["✓ Use this date", "hzEqDlgClose();hzEqSetDate(" + pi + ",'" + d + "')", "green"]]);
+  }).catch(function(e) {
+    if (!document.getElementById("hz-eq-dlg")) return;
+    hzEqDlg("Couldn't read the picture", '<div class="hz-eq-note">' + hzEqEsc((e && e.message) || "Something went wrong.") + ' You can type the date instead.</div>');
+  });
+}
+function hzEqSave() {
+  var f = HZ_EQ.form; if (!f || f.saving) return;
+  var left = hzEqLeft();
+  if (left) { hzEqDlg("Not finished yet", '<div class="hz-eq-note">' + left + (left === 1 ? ' item or question is' : ' items or questions are') + ' not marked yet. Mark every item Present or Missing and answer every question, then save.</div>'); return; }
+  var me = HZ_EQ.me || {}, t = f.t, now = Date.now(), missing = [], no = [], present = [];
+  var sections = f.list.map(function(s, si) {
+    return { name: s.name, notes: String(f.notes[si] || "").trim().slice(0, 1000),
+      items: s.items.map(function(it, ii) { var ok = f.items[si + "|" + ii] === true; (ok ? present : missing).push({ s: s.name, n: it.n, q: it.q }); return { n: it.n, q: it.q, ok: ok }; }),
+      checks: s.checks.map(function(q, qi) { var a = f.ans[si + "|" + qi]; if (a === "no") no.push(q); return { q: q, a: a }; }) };
+  });
+  var perish = Object.keys(f.perish).map(function(n) { return { n: n, exp: f.perish[n] || "" }; });
+  var ref = db.collection("equipChecks").doc(), b = db.batch();
+  b.set(ref, { kind: f.kind, target: t.doc, targetName: t.id, owner: t.owner, uid: me.uid || "", unit: me.unit || "", name: me.name || "", at: now, sections: sections, missing: missing, no: no, perish: perish });
+  missing.forEach(function(m) {
+    b.set(db.collection("equipRestock").doc(t.doc + "__" + hzEqKey(m.s + " " + m.n)), { target: t.doc, targetName: t.id, kind: f.kind, s: m.s, n: m.n, q: m.q, owner: t.owner, open: true, addedAt: now, addedBy: me.unit || "", checkId: ref.id }, { merge: true });
+  });
+  present.forEach(function(m) {   // found during this check → off the restock list
+    var id = t.doc + "__" + hzEqKey(m.s + " " + m.n);
+    if (HZ_EQ.restock.some(function(r) { return r.id === id; })) b.set(db.collection("equipRestock").doc(id), { open: false, doneAt: now, doneBy: me.unit || "", doneHow: "check" }, { merge: true });
+  });
+  perish.forEach(function(p) {
+    if (p.exp === (f.perish0[p.n] || "")) return;
+    b.set(db.collection("equipExpiry").doc(t.doc + "__" + hzEqKey(p.n)), { target: t.doc, targetName: t.id, kind: f.kind, n: p.n, exp: p.exp, owner: t.owner, setAt: now, setBy: me.unit || "", remindedFor: [] }, { merge: true });
+  });
+  f.saving = true;
+  b.commit().then(function() {
+    var who = hzEqOwnerTxt(t.owner), msg = missing.length ? missing.length + (missing.length === 1 ? ' item was' : ' items were') + ' added to the restock list for <b>' + hzEqEsc(who) + '</b>.' : 'Everything is present.';
+    if (no.length) msg += '<br><br>Answered <b>No</b>:<br>• ' + no.map(hzEqEsc).join('<br>• ');
+    var expBad = perish.filter(function(p) { var s = hzEqStatus(p.exp).cls; return s === "bad"; }).map(function(p) { return p.n; });
+    if (expBad.length) msg += '<br><br>Expired — replace:<br>• ' + expBad.map(hzEqEsc).join('<br>• ');
+    HZ_EQ.form = null;
+    return hzEqLoad().then(function() { HZ_EQ.tab = missing.length && hzEqMine(t.owner) ? "restock" : "check"; hzEqDraw(); hzEqDlg("✓ Check saved", '<div class="hz-eq-note">' + msg + '</div>'); });
+  }).catch(function(e) { f.saving = false; hzEqDlg("Not saved", '<div class="hz-eq-note">' + hzEqEsc((e && e.message) || "") + ' — check your connection and tap Save again.</div>'); });
+}
+// ── restock list ──
+function hzEqRestockHtml() {
+  var all = HZ_EQ.restock.slice(), canAll = hzEqIsAdmin() || hzEqIsLog();
+  var list = HZ_EQ.allRestock && canAll ? all : all.filter(function(r) { return hzEqMine(r.owner); });
+  var h = '<div class="hz-eq-note">Items found missing in a check. Restock them, then tap <b>✓ Restocked</b>. Each member restocks his own bag; ambulances are restocked by Logistics.</div>';
+  if (canAll) h += '<div class="hz-eq-bar"><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? '' : ' gold') + '" onclick="HZ_EQ.allRestock=false;hzEqDraw()">Mine</button><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? ' gold' : '') + '" onclick="HZ_EQ.allRestock=true;hzEqDraw()">Everyone\'s</button></div>';
+  if (!list.length) return h + '<div class="hz-kb-empty">Nothing to restock. 👍</div>';
+  var by = {}; list.forEach(function(r) { (by[r.target] = by[r.target] || []).push(r); });
+  Object.keys(by).sort(function(a, b) { return String(by[a][0].targetName).localeCompare(String(by[b][0].targetName), undefined, { numeric: true }); }).forEach(function(k) {
+    var rs = by[k]; rs.sort(function(a, b) { return (a.s + a.n).localeCompare(b.s + b.n); });
+    h += '<div class="hz-eq-h">' + (rs[0].kind === "rig" ? "🚑 " : "🎒 ") + hzEqEsc(rs[0].targetName) + ' <small>· ' + hzEqEsc(hzEqOwnerTxt(rs[0].owner)) + '</small></div>';
+    rs.forEach(function(r) {
+      h += '<div class="hz-eq-item miss"><div class="w"><b>' + hzEqEsc(r.n) + '</b><small>' + hzEqEsc(r.s) + (r.q ? ' · need ' + hzEqEsc(r.q) : '') + ' · missing since ' + hzEqWhen(r.addedAt) + (r.addedBy ? ' (' + hzEqEsc(r.addedBy) + ')' : '') + '</small></div>'
+        + '<button class="hz-eq-pm on ok" onclick="hzEqRestocked(\'' + hzEqEsc(r.id) + '\')">✓ Restocked</button></div>';
+    });
+  });
+  return h;
+}
+function hzEqRestocked(id) {
+  var me = HZ_EQ.me || {};
+  db.collection("equipRestock").doc(id).set({ open: false, doneAt: Date.now(), doneBy: me.unit || "", doneHow: "button" }, { merge: true }).then(function() {
+    HZ_EQ.restock = HZ_EQ.restock.filter(function(r) { return r.id !== id; }); hzEqDraw();
+  }).catch(function(e) { hzEqDlg("Not saved", '<div class="hz-eq-note">' + hzEqEsc((e && e.message) || "") + '</div>'); });
+}
+// ── expiration dates ──
+function hzEqExpRows() {
+  var rows = [], byDoc = {};
+  HZ_EQ.targets.forEach(function(t) { byDoc[t.doc] = t; });
+  Object.keys(HZ_EQ.exp || {}).forEach(function(id) {
+    var e = HZ_EQ.exp[id], t = byDoc[e.target]; if (!t || !e.exp) return;
+    rows.push({ id: id, e: e, t: t, st: hzEqStatus(e.exp), d: hzEqDays(e.exp) });
+  });
+  return rows;
+}
+function hzEqExpHtml() {
+  var canAll = hzEqIsAdmin() || hzEqIsLog();
+  var rows = hzEqExpRows().filter(function(x) { return HZ_EQ.allRestock && canAll ? true : hzEqMine(x.t.owner); });
+  rows.sort(function(a, b) { return a.d - b.d; });
+  var r = hzEqRemind();
+  var h = '<div class="hz-eq-note">Expiration dates from the checks. You are reminded ' + r.days.slice().sort(function(a, b) { return b - a; }).map(function(d) { return d === 0 ? "on the day" : d + (d === 1 ? " day" : " days") + " before"; }).join(", ") + ' something expires. To change a date, check that bag or rig again.</div>';
+  if (canAll) h += '<div class="hz-eq-bar"><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? '' : ' gold') + '" onclick="HZ_EQ.allRestock=false;hzEqDraw()">Mine</button><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? ' gold' : '') + '" onclick="HZ_EQ.allRestock=true;hzEqDraw()">Everyone\'s</button></div>';
+  if (!rows.length) return h + '<div class="hz-kb-empty">No expiration dates yet — they are filled in during a check.</div>';
+  rows.forEach(function(x) {
+    h += '<div class="hz-eq-item exp ' + x.st.cls + '"><div class="w"><b>' + hzEqEsc(x.e.n) + '</b><small>' + (x.t.kind === "rig" ? "🚑 " : "🎒 ") + hzEqEsc(x.t.id) + ' · ' + hzEqMdy(x.e.exp) + '</small></div><span class="st">' + x.st.txt + '</span></div>';
+  });
+  return h;
+}
+// ── styles ──
+function hzEqCss() {
+  if (document.getElementById("hz-eq-css")) return;
+  var P = "html body:not(#hzA):not(#hzB):not(#hzC) ";
+  var s = document.createElement("style"); s.id = "hz-eq-css";
+  s.textContent = ""
+    + "#hz-eq-pop{position:fixed;inset:0;z-index:9000;background:#000;display:flex;align-items:stretch;padding:env(safe-area-inset-top,0px) 0 0 0}"
+    + P + "#hz-eq-pop .hz-tl-box.hz-eq-box{max-width:none;width:100%;height:100%;max-height:none;border-radius:0;box-shadow:none;background:#000;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2;display:flex;flex-direction:column}"
+    + P + "#hz-eq-pop .hz-tl-top b small{font-size:.75rem;opacity:.8;letter-spacing:.08em;margin-left:6px}"
+    + P + "#hz-eq-pop .hz-tl-body{flex:1;overflow:auto;padding:14px max(14px,env(safe-area-inset-left)) calc(24px + env(safe-area-inset-bottom))}"
+    + P + ".hz-eq-wrap{max-width:900px;margin:0 auto}"
+    + P + ".hz-eq-note{font-size:.86rem;line-height:1.45;opacity:.9;margin:0 2px 10px;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2}"
+    + P + ".hz-eq-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}"
+    + P + ".hz-eq-tabs button{background:#000;color:#d4a017;-webkit-text-fill-color:#d4a017;border:2px solid #d4a017;border-radius:999px;padding:8px 14px;font-weight:700;cursor:pointer;font-family:inherit;font-size:.86rem}"
+    + P + ".hz-eq-tabs button.on{background:#d4a017;color:#000;-webkit-text-fill-color:#000}"
+    + P + ".hz-eq-tabs .n{display:inline-block;min-width:18px;border-radius:9px;background:#c62828;color:#fff;-webkit-text-fill-color:#fff;font-size:.72rem;padding:0 5px;margin-left:4px}"
+    + P + ".hz-eq-h{font-family:Oswald,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:.95rem;margin:14px 2px 6px}"
+    + P + ".hz-eq-h small{text-transform:none;letter-spacing:0;opacity:.8;font-family:inherit}"
+    + P + ".hz-eq-target{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid rgba(212,160,23,.5);border-radius:12px;padding:11px 12px;margin:0 0 7px;background:#0b0b0b;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2;cursor:pointer;font-family:inherit}"
+    + P + ".hz-eq-target .ic{font-size:1.4rem}"
+    + P + ".hz-eq-target .w{flex:1;min-width:0}"
+    + P + ".hz-eq-target .w b{display:block;font-size:1rem}"
+    + P + ".hz-eq-target .w small{display:block;font-size:.76rem;opacity:.75}"
+    + P + ".hz-eq-target .go{color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1.4rem}"
+    + P + ".hz-eq-target .tag,.hz-eq-tag{font-size:.72rem;font-weight:700;border-radius:999px;padding:3px 8px;white-space:nowrap}"
+    + P + ".hz-eq-target .tag.red{background:#c62828;color:#fff;-webkit-text-fill-color:#fff}"
+    + P + ".hz-eq-sec{border:1px solid rgba(212,160,23,.45);border-radius:12px;padding:10px;margin:0 0 12px;background:#060606}"
+    + P + ".hz-eq-sech{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}"
+    + P + ".hz-eq-sech b{font-family:Oswald,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1rem}"
+    + P + ".hz-eq-item{display:flex;align-items:center;gap:8px;border:1px solid #2a2a2a;border-radius:10px;padding:8px 10px;margin:0 0 6px;background:#0d0d0d}"
+    + P + ".hz-eq-item.ok{border-color:rgba(52,199,89,.55)}"
+    + P + ".hz-eq-item.miss{border-color:#c62828}"
+    + P + ".hz-eq-item .w{flex:1;min-width:0}"
+    + P + ".hz-eq-item .w b{display:block;font-size:.92rem;font-weight:600}"
+    + P + ".hz-eq-item .w small{display:block;font-size:.74rem;opacity:.75}"
+    + P + ".hz-eq-item.exp.bad{border-color:#c62828}.hz-eq-item.exp.soon{border-color:#d4a017}"
+    + P + ".hz-eq-item.exp.bad .st{color:#ff6b6b;-webkit-text-fill-color:#ff6b6b;font-weight:700;opacity:1}"
+    + P + ".hz-eq-item.exp.soon .st{color:#d4a017;-webkit-text-fill-color:#d4a017;font-weight:700;opacity:1}"
+    + P + ".hz-eq-item.exp.ok .st{color:#34c759;-webkit-text-fill-color:#34c759;opacity:1}"
+    + P + ".hz-eq-item > .st{font-size:.8rem;white-space:nowrap}"
+    + P + ".hz-eq-pm{background:#000;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2;border:1.5px solid #555;border-radius:8px;padding:8px 10px;font-weight:700;font-size:.82rem;cursor:pointer;font-family:inherit;white-space:nowrap}"
+    + P + ".hz-eq-pm.on.ok{background:#34c759;border-color:#34c759;color:#000;-webkit-text-fill-color:#000}"
+    + P + ".hz-eq-pm.on.miss{background:#c62828;border-color:#c62828;color:#fff;-webkit-text-fill-color:#fff}"
+    + P + ".hz-eq-pm.cam{border-color:#d4a017;padding:7px 10px;font-size:1rem}"
+    + P + ".hz-eq-date{background:#000;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2;border:1.5px solid #555;border-radius:8px;padding:7px 8px;font-family:inherit;font-size:.86rem;color-scheme:dark;max-width:150px}"
+    + P + ".hz-eq-notes{width:100%;box-sizing:border-box;background:#000;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2;border:1px solid #333;border-radius:8px;padding:8px;font-family:inherit;font-size:.86rem;margin-top:4px}"
+    + P + ".hz-eq-btn{background:#000;color:#d4a017;-webkit-text-fill-color:#d4a017;border:2px solid #d4a017;border-radius:10px;padding:9px 14px;font-weight:700;cursor:pointer;font-family:inherit;font-size:.88rem}"
+    + P + ".hz-eq-btn.sm{padding:5px 10px;font-size:.78rem;border-radius:8px}"
+    + P + ".hz-eq-btn.gold{background:#d4a017;color:#000;-webkit-text-fill-color:#000}"
+    + P + ".hz-eq-btn.green{background:#34c759;border-color:#34c759;color:#000;-webkit-text-fill-color:#000}"
+    + P + ".hz-eq-btn.red{background:#c62828;border-color:#c62828;color:#fff;-webkit-text-fill-color:#fff}"
+    + P + ".hz-eq-btn.big{width:100%;padding:14px;font-size:1rem}"
+    + P + ".hz-eq-bar{display:flex;gap:6px;margin:0 0 8px}"
+    + P + ".hz-eq-save{position:sticky;bottom:0;padding:10px 0 4px;background:linear-gradient(transparent,#000 30%)}"
+    + "#hz-eq-dlg{position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px}"
+    + P + ".hz-eq-dlgbox{background:#000;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2;border:2px solid #d4a017;border-radius:14px;padding:16px;max-width:460px;width:100%;max-height:85vh;overflow:auto}"
+    + P + ".hz-eq-dlgh{font-family:Oswald,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1.1rem;margin:0 0 10px}"
+    + P + ".hz-eq-dlgbtns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}"
+    + P + ".hz-eq-big{font-family:Oswald,sans-serif;font-size:2rem;text-align:center;color:#d4a017;-webkit-text-fill-color:#d4a017;margin:6px 0 10px}"
+    + "@media (max-width:520px){" + P + ".hz-eq-item{flex-wrap:wrap}" + P + ".hz-eq-item .w{flex-basis:100%}" + P + ".hz-eq-item:not(.exp) .hz-eq-pm{flex:1}" + "}";
+  document.head.appendChild(s);
+}
+
+/* ══ Admin ▸ Equipment Check (desktop Admin panel) — the lists, who has what, and the reminders ══ */
+var HZ_EQA = { users: [], veh: [], cfg: {} };
+function hzEqAdminOpen() {
+  var el = document.getElementById("adm-equip-body"); if (!el) return;
+  hzEqAdminCss();
+  el.innerHTML = '<div class="hz-eqa-note">Loading…</div>';
+  Promise.all([
+    db.collection("appdata").doc("equipCheck").get().then(function(s) { HZ_EQA.cfg = s.exists ? (s.data() || {}) : {}; }).catch(function() { HZ_EQA.cfg = {}; }),
+    db.collection("users").get().then(function(snap) { var a = []; snap.forEach(function(d) { var u = d.data() || {}; if (u.unit) a.push({ unit: u.unit, name: ((u.firstName || "") + " " + (u.lastName || "")).trim() }); }); a.sort(function(x, y) { return String(x.unit).localeCompare(String(y.unit), undefined, { numeric: true }); }); HZ_EQA.users = a; }).catch(function() { HZ_EQA.users = []; }),
+    db.collection("vehicles").get().then(function(snap) { var a = []; snap.forEach(function(d) { var v = d.data() || {}, id = v.id || d.id, k = hzEqKindOf(v, id); if (k) a.push({ doc: d.id, id: id, kind: k, unit: v.unit || "", assignedTo: v.assignedTo || "" }); }); a.sort(function(x, y) { return String(x.id).localeCompare(String(y.id), undefined, { numeric: true }); }); HZ_EQA.veh = a; }).catch(function() { HZ_EQA.veh = []; })
+  ]).then(hzEqAdminDraw);
+}
+function hzEqAdminDraw() {
+  var el = document.getElementById("adm-equip-body"); if (!el) return;
+  var c = HZ_EQA.cfg, r = (c.remind || {}), days = Array.isArray(r.days) && r.days.length ? r.days : [30, 7, 0], every = r.every == null ? 7 : r.every;
+  var unitOpts = function(sel) { return '<option value="">— nobody —</option>' + HZ_EQA.users.map(function(u) { return '<option value="' + hzEqEsc(u.unit) + '"' + (u.unit === sel ? ' selected' : '') + '>' + hzEqEsc(u.unit + (u.name ? " · " + u.name : "")) + '</option>'; }).join(""); };
+  var vehs = HZ_EQA.veh.filter(function(v) { return v.kind !== "bag"; }), bags = HZ_EQA.veh.filter(function(v) { return v.kind === "bag"; });
+  var vehOpts = function(sel) { return '<option value="">— not in a vehicle —</option>' + vehs.map(function(v) { return '<option value="' + hzEqEsc(v.id) + '"' + (v.id === sel ? ' selected' : '') + '>' + hzEqEsc(v.id) + (v.kind === "rig" ? " (ambulance)" : "") + '</option>'; }).join(""); };
+  var h = '';
+  // 1) who has what
+  h += '<div class="hz-eqa-card"><div class="hz-eqa-h">🚑 Vehicles → units</div><div class="hz-eqa-note">Where it takes effect: Equipment Check on the phone and computer. A bag that lives in an ERV is restocked by the unit the ERV is assigned to. Ambulances are always restocked by Logistics.</div>';
+  h += vehs.length ? vehs.map(function(v) { return '<div class="hz-eqa-row"><b>' + (v.kind === "rig" ? "🚑 " : "🚙 ") + hzEqEsc(v.id) + '</b>' + (v.kind === "rig" ? '<span class="hz-eqa-dim">Logistics</span>' : '<select onchange="hzEqAdminSet(\'' + hzEqEsc(v.doc) + '\',{unit:this.value})">' + unitOpts(v.unit) + '</select>') + '</div>'; }).join("") : '<div class="hz-eqa-dim">No vehicles yet — add them in Fleet ▸ Vehicles &amp; Equipment.</div>';
+  h += '</div><div class="hz-eqa-card"><div class="hz-eqa-h">🎒 Bags → vehicles and units</div><div class="hz-eqa-note">Where it takes effect: Equipment Check. Choose the vehicle a bag lives in, and — for a member\'s own bag — the member. Who restocks a bag: its member; if none, the unit of the ERV it is in; if it\'s in an ambulance or nowhere, Logistics.</div>';
+  h += bags.length ? bags.map(function(b) { return '<div class="hz-eqa-row"><b>🎒 ' + hzEqEsc(b.id) + '</b><select title="Vehicle it lives in" onchange="hzEqAdminSet(\'' + hzEqEsc(b.doc) + '\',{assignedTo:this.value||null})">' + vehOpts(b.assignedTo) + '</select><select title="Member it belongs to" onchange="hzEqAdminSet(\'' + hzEqEsc(b.doc) + '\',{unit:this.value})">' + unitOpts(b.unit) + '</select></div>'; }).join("") : '<div class="hz-eqa-dim">No bags yet.</div>';
+  h += '<div class="hz-eqa-row"><input id="eqa-newbag" placeholder="New bag name, e.g. Bag 12" maxlength="40"><button class="hz-eqa-btn" onclick="hzEqAdminAddBag()">＋ Add bag</button></div></div>';
+  // 2) the lists
+  var help = '<div class="hz-eqa-note">One line each: <code>## Section name</code> starts a section · <code>Item name (quantity)</code> is an item to mark Present / Missing · <code>? Question</code> is a Yes / No question. Where it takes effect: the next check anyone starts. Changing an item\'s name starts it fresh on the restock list.</div>';
+  h += '<div class="hz-eqa-card"><div class="hz-eqa-h">🎒 Bag check list</div>' + help + '<textarea id="eqa-bag" rows="14">' + hzEqEsc(c.bagTxt || HZ_EQ_BAG_TXT) + '</textarea></div>';
+  h += '<div class="hz-eqa-card"><div class="hz-eqa-h">🚑 Rig check list</div>' + help + '<textarea id="eqa-rig" rows="14">' + hzEqEsc(c.rigTxt || HZ_EQ_RIG_TXT) + '</textarea></div>';
+  h += '<div class="hz-eqa-card"><div class="hz-eqa-h">🧪 Items with an expiration date</div><div class="hz-eqa-note">One per line. Number them when there is more than one (Albuterol-1, Albuterol-2). Where it takes effect: the Medications &amp; expiring items part of each check, with the 📷 date reader.</div>'
+    + '<div class="hz-eqa-two"><label>In each bag<textarea id="eqa-pb" rows="10">' + hzEqEsc((Array.isArray(c.perishBag) && c.perishBag.length ? c.perishBag : HZ_EQ_PERISH).join("\n")) + '</textarea></label>'
+    + '<label>In each ambulance<textarea id="eqa-pr" rows="10">' + hzEqEsc((Array.isArray(c.perishRig) && c.perishRig.length ? c.perishRig : HZ_EQ_PERISH).join("\n")) + '</textarea></label></div></div>';
+  // 3) reminders
+  h += '<div class="hz-eqa-card"><div class="hz-eqa-h">⏰ Expiration reminders</div><div class="hz-eqa-note">Where it takes effect: the server checks every morning at 09:00 and reminds whoever restocks that bag or rig (Logistics for ambulances). Changing the days changes when the next reminders go out. How they are sent (push / text / email): Notification Settings ▸ How It\'s Sent ▸ 🎒 Equipment Check.</div>'
+    + '<div class="hz-eqa-row"><label>Remind this many days before it expires <input id="eqa-days" value="' + hzEqEsc(days.join(", ")) + '" placeholder="30, 7, 0"></label></div>'
+    + '<div class="hz-eqa-row"><label>While it stays expired, remind again every <input id="eqa-every" type="number" min="0" max="60" value="' + hzEqEsc(every) + '" style="width:70px"> days (0 = don\'t repeat)</label></div></div>';
+  h += '<div class="hz-eqa-row"><button class="hz-eqa-btn gold" onclick="hzEqAdminSave()">💾 Save lists and reminders</button><button class="hz-eqa-btn" onclick="hzEqAdminReset()">↺ Put the original lists back</button><span id="eqa-msg" class="hz-eqa-dim"></span></div>';
+  el.innerHTML = h;
+}
+function hzEqAdminSet(doc, patch) {
+  var msg = document.getElementById("eqa-msg");
+  db.collection("vehicles").doc(doc).set(patch, { merge: true }).then(function() {
+    HZ_EQA.veh.forEach(function(v) { if (v.doc === doc) { if ("unit" in patch) v.unit = patch.unit || ""; if ("assignedTo" in patch) v.assignedTo = patch.assignedTo || ""; } });
+    if (typeof showToast === "function") showToast("✓ Saved");
+  }).catch(function(e) { if (typeof showToast === "function") showToast("Error: " + e.message, true); else if (msg) msg.textContent = "Error: " + e.message; });
+}
+function hzEqAdminAddBag() {
+  var inp = document.getElementById("eqa-newbag"), name = String((inp && inp.value) || "").replace(/\s+/g, " ").trim();
+  if (!name) return;
+  if (HZ_EQA.veh.some(function(v) { return String(v.id).toLowerCase() === name.toLowerCase(); })) { if (typeof showToast === "function") showToast("There is already one called " + name, true); return; }
+  var id = name.replace(/[\/#?\[\]]/g, "-");
+  db.collection("vehicles").doc(id).set({ id: name, type: "jumpbag", assignedTo: null }, { merge: true }).then(function() { if (typeof showToast === "function") showToast("🎒 " + name + " added"); hzEqAdminOpen(); })
+    .catch(function(e) { if (typeof showToast === "function") showToast("Error: " + e.message, true); });
+}
+function hzEqAdminLines(id) { var t = document.getElementById(id); return String((t && t.value) || "").split(/\r?\n/).map(function(l) { return l.replace(/\s+/g, " ").trim(); }).filter(Boolean); }
+function hzEqAdminSave() {
+  var msg = document.getElementById("eqa-msg"), bag = (document.getElementById("eqa-bag") || {}).value || "", rig = (document.getElementById("eqa-rig") || {}).value || "";
+  var bs = hzEqParse(bag), rs = hzEqParse(rig);
+  if (!bs.length || !rs.length) { if (msg) msg.textContent = "A list can't be empty."; return; }
+  var days = String((document.getElementById("eqa-days") || {}).value || "").split(/[^0-9]+/).filter(Boolean).map(Number).filter(function(n) { return n >= 0 && n <= 365; });
+  days = days.filter(function(n, i) { return days.indexOf(n) === i; }).sort(function(a, b) { return b - a; });
+  if (!days.length) days = [30, 7, 0];
+  var every = Math.max(0, Math.min(60, parseInt((document.getElementById("eqa-every") || {}).value, 10) || 0));
+  var doc = { bagTxt: bag.trim(), rigTxt: rig.trim(), perishBag: hzEqAdminLines("eqa-pb"), perishRig: hzEqAdminLines("eqa-pr"), remind: { days: days, every: every }, updatedAt: Date.now() };
+  db.collection("appdata").doc("equipCheck").set(doc, { merge: true }).then(function() {
+    HZ_EQA.cfg = Object.assign({}, HZ_EQA.cfg, doc);
+    var n = function(L) { return L.reduce(function(a, s) { return a + s.items.length; }, 0); }, q = function(L) { return L.reduce(function(a, s) { return a + s.checks.length; }, 0); };
+    if (msg) msg.textContent = "✓ Saved — bag: " + bs.length + " sections, " + n(bs) + " items, " + q(bs) + " questions · rig: " + rs.length + " sections, " + n(rs) + " items, " + q(rs) + " questions";
+    if (typeof showToast === "function") showToast("✓ Equipment Check saved");
+  }).catch(function(e) { if (msg) msg.textContent = "Error: " + e.message; });
+}
+function hzEqAdminReset() {
+  var b = document.getElementById("eqa-bag"), r = document.getElementById("eqa-rig"), pb = document.getElementById("eqa-pb"), pr = document.getElementById("eqa-pr");
+  if (b) b.value = HZ_EQ_BAG_TXT; if (r) r.value = HZ_EQ_RIG_TXT; if (pb) pb.value = HZ_EQ_PERISH.join("\n"); if (pr) pr.value = HZ_EQ_PERISH.join("\n");
+  var msg = document.getElementById("eqa-msg"); if (msg) msg.textContent = "The original lists are back in the boxes — tap Save to keep them.";
+}
+function hzEqAdminCss() {
+  if (document.getElementById("hz-eqa-css")) return;
+  var s = document.createElement("style"); s.id = "hz-eqa-css";
+  s.textContent = ""
+    + ".hz-eqa-card{border:1px solid var(--card-border,#333);border-radius:12px;padding:14px;margin:0 0 14px;background:var(--card-bg,#0b0b0b)}"
+    + ".hz-eqa-h{font-family:Oswald,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:var(--gold,#d4a017);font-size:1rem;margin:0 0 6px}"
+    + ".hz-eqa-note{font-size:.8rem;line-height:1.5;color:var(--gray,#9aa0a6);margin:0 0 10px}"
+    + ".hz-eqa-note code{background:rgba(212,160,23,.15);padding:1px 5px;border-radius:4px}"
+    + ".hz-eqa-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px}"
+    + ".hz-eqa-row b{min-width:150px}"
+    + ".hz-eqa-row select,.hz-eqa-row input,.hz-eqa-card textarea{background:rgba(255,255,255,.06);color:var(--white,#f2f2f2);border:1px solid var(--card-border,#444);border-radius:8px;padding:7px 9px;font-family:inherit;font-size:.86rem}"
+    + ".hz-eqa-card textarea{width:100%;box-sizing:border-box;font-family:ui-monospace,Menlo,monospace;font-size:.8rem;line-height:1.5}"
+    + ".hz-eqa-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hz-eqa-two label{font-size:.8rem;color:var(--gray,#9aa0a6)}"
+    + ".hz-eqa-dim{font-size:.8rem;color:var(--gray,#9aa0a6)}"
+    + ".hz-eqa-btn{background:#000;color:#d4a017;border:2px solid #d4a017;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;font-family:inherit}"
+    + ".hz-eqa-btn.gold{background:#d4a017;color:#000}";
+  document.head.appendChild(s);
+}
+
 </script>
 <script id="hz-dsched">
 /* ══ 12.623 / 9.125 (Sam): 🗓️ DISPATCH SCHEDULE — replaces the eSchedule link (same code in both apps) ══════════════════
