@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.162"; window.M_BUILD = BUILD;
+  var BUILD = "9.163"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -19933,6 +19933,9 @@ function hzEqOwners(t) {   // who restocks it: [units] or ["logistics"]
   return t.units.length ? t.units.slice() : ["logistics"];
 }
 function hzEqRsOwners(r) { var t = HZ_EQ.targets.filter(function(x) { return x.doc === r.target; })[0]; return t ? t.owners : (Array.isArray(r.owners) ? r.owners : hzEqOwnList(r.owner)); }   // who restocks it NOW (assignments can change)
+// 12.667 (Sam: "units should only see restock lists relevant to them"): an item is relevant when it is for one of the member's own
+// bags / vehicles / ambulances (hzEqMineTargets), or he is one of the units that restocks it (Logistics: everything Logistics restocks).
+function hzEqRelevant(targetDoc, owners) { if (hzEqMineTargets().some(function(t) { return t.doc === targetDoc; })) return true; return hzEqMine(owners); }
 function hzEqOwnList(o) { return Array.isArray(o) ? o : String(o || "logistics").split(/\s*,\s*/).filter(Boolean); }
 function hzEqOwnerTxt(o) { return hzEqOwnList(o).map(function(u) { return u === "logistics" ? "Logistics" : (HZ_EQ.me && u === HZ_EQ.me.unit ? "you (" + u + ")" : u); }).join(", "); }
 function hzEqMine(o) { if (!HZ_EQ.me) return false; return hzEqOwnList(o).some(function(u) { return (HZ_EQ.me.unit && u === HZ_EQ.me.unit) || (u === "logistics" && hzEqIsLog()); }); }
@@ -20004,8 +20007,8 @@ function hzEqDraw() {
   var body;
   if (HZ_EQ.form) body = hzEqFormHtml();
   else {
-    var myRs = HZ_EQ.restock.filter(function(r) { return hzEqMine(hzEqRsOwners(r)); }).length;
-    var myExp = hzEqExpRows().filter(function(x) { return x.st.cls === "bad" || x.st.cls === "soon"; }).length;
+    var myRs = HZ_EQ.restock.filter(function(r) { return hzEqRelevant(r.target, hzEqRsOwners(r)); }).length;
+    var myExp = hzEqExpRows().filter(function(x) { return (x.st.cls === "bad" || x.st.cls === "soon") && hzEqRelevant(x.t.doc, x.t.owners); }).length;
     var tabs = [["check", "Check equipment", 0], ["restock", "Restock list", myRs], ["exp", "Expiration dates", myExp]];
     body = '<div class="hz-eq-tabs">' + tabs.map(function(t) { return '<button class="' + (HZ_EQ.tab === t[0] ? "on" : "") + '" onclick="HZ_EQ.tab=\'' + t[0] + '\';hzEqDraw()">' + t[1] + (t[2] ? ' <span class="n">' + t[2] + '</span>' : '') + '</button>'; }).join("") + '</div>'
       + (HZ_EQ.tab === "restock" ? hzEqRestockHtml() : HZ_EQ.tab === "exp" ? hzEqExpHtml() : hzEqPickHtml());
@@ -20183,8 +20186,8 @@ function hzEqSave() {
 // ── restock list ──
 function hzEqRestockHtml() {
   var all = HZ_EQ.restock.slice(), canAll = hzEqIsAdmin() || hzEqIsLog();
-  var list = HZ_EQ.allRestock && canAll ? all : all.filter(function(r) { return hzEqMine(hzEqRsOwners(r)); });
-  var h = '<div class="hz-eq-note">Items found missing in a check. Restock them, then tap <b>✓ Restocked</b>. Each member restocks his own bag; ambulances are restocked by Logistics.</div>';
+  var list = HZ_EQ.allRestock && canAll ? all : all.filter(function(r) { return hzEqRelevant(r.target, hzEqRsOwners(r)); });
+  var h = '<div class="hz-eq-note">Items found missing in your equipment. Restock them, then tap <b>✓ Restocked</b>. If the storage room is out of it, tap <b>📦 Out of stock in storage room</b> — that sends a restock request for the storage room. Each member restocks his own bag; ambulances are restocked by Logistics.</div>';
   if (canAll) h += '<div class="hz-eq-bar"><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? '' : ' gold') + '" onclick="HZ_EQ.allRestock=false;hzEqDraw()">Mine</button><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? ' gold' : '') + '" onclick="HZ_EQ.allRestock=true;hzEqDraw()">Everyone\'s</button></div>';
   if (!list.length) return h + '<div class="hz-kb-empty">Nothing to restock. 👍</div>';
   var by = {}; list.forEach(function(r) { (by[r.target] = by[r.target] || []).push(r); });
@@ -20193,10 +20196,36 @@ function hzEqRestockHtml() {
     h += '<div class="hz-eq-h">' + (rs[0].kind === "rig" ? "🚑 " : "🎒 ") + hzEqEsc(rs[0].targetName) + ' <small>· ' + hzEqEsc(hzEqOwnerTxt(hzEqRsOwners(rs[0]))) + '</small></div>';
     rs.forEach(function(r) {
       h += '<div class="hz-eq-item miss"><div class="w"><b>' + hzEqEsc(r.n) + '</b><small>' + hzEqEsc(r.s) + (r.q ? ' · need ' + hzEqEsc(r.q) : '') + ' · missing since ' + hzEqWhen(r.addedAt) + (r.addedBy ? ' (' + hzEqEsc(r.addedBy) + ')' : '') + '</small></div>'
+        + (r.storageTicket ? '<span class="hz-eq-asked" title="A restock ticket was sent to the storage room">📦 Storage room asked' + (r.storageNo ? ' · #' + hzEqEsc(r.storageNo) : '') + '</span>'
+          : '<button class="hz-eq-pm" onclick="hzEqOutOfStock(\'' + hzEqEsc(r.id) + '\')">📦 Out of stock in storage room</button>')
         + '<button class="hz-eq-pm on ok" onclick="hzEqRestocked(\'' + hzEqEsc(r.id) + '\')">✓ Restocked</button></div>';
     });
   });
   return h;
+}
+// 12.667 (Sam: "add the button out of stock in storage room which will create a restock ticket for it for the storage room"):
+// a Service Helpdesk restock request for the Storage Room (same shape as one sent from the Restock form) — the item stays on the
+// member's list, marked "📦 Storage room asked", until he restocks it.
+function hzEqOutOfStock(id) {
+  var r = HZ_EQ.restock.filter(function(x) { return x.id === id; })[0]; if (!r) return;
+  hzEqDlg("Out of stock in the storage room?", '<div class="hz-eq-note">This sends a restock request to the Service Helpdesk for the <b>Storage Room</b>:<br><br><b>' + hzEqEsc(r.n) + '</b>' + (r.q ? ' — need ' + hzEqEsc(r.q) : '') + '<br><small>(found missing in ' + hzEqEsc(r.targetName) + ')</small><br><br>It stays on your restock list until you restock it.</div>',
+    [["Cancel", "hzEqDlgClose()", ""], ["📦 Send restock request", "hzEqDlgClose();hzEqOutOfStockGo('" + hzEqEsc(id) + "')", "gold"]]);
+}
+function hzEqOutOfStockGo(id) {
+  var r = HZ_EQ.restock.filter(function(x) { return x.id === id; })[0], me = HZ_EQ.me || {}, u = firebase.auth().currentUser; if (!r || !u) return;
+  var qty = /^\d+$/.test(String(r.q || "").trim()) ? String(r.q).trim() : "";
+  var title = "Restock Storage Room: " + r.n + (qty ? " ×" + qty : ""); if (title.length > 90) title = title.slice(0, 87) + "…";
+  var details = "Restock needed on Storage Room:\n• " + r.n + (qty ? " × " + qty : "") + "  (" + r.s + (r.q ? " — should have " + r.q : "") + ")\n\nOut of stock in the storage room — found missing in " + r.targetName + " during an Equipment Check (" + (me.unit || "") + ").";
+  var num = typeof mNextTicketNumber === "function" ? mNextTicketNumber() : Promise.resolve(null);
+  num.then(function(n) {
+    return db.collection("tickets").add({ number: n || null, title: title, details: details, category: "restock", itInfo: null,
+      restockItems: [{ section: r.s, item: r.n, qty: qty || null, par: r.q || "" }], restockList: "storage", notifyOnly: null, unit: "Storage Room", priority: "medium", status: "open",
+      submittedBy: ((me.unit || "") + " " + (me.name || "")).trim(), submittedByUid: u.uid, acceptToken: typeof hzRandomToken === "function" ? hzRandomToken(16) : String(Date.now()), createdAt: new Date().toISOString(), fromEquipCheck: r.id })
+      .then(function(ref) { return db.collection("equipRestock").doc(id).set({ storageTicket: ref.id, storageNo: n || "", storageAt: Date.now(), storageBy: me.unit || "" }, { merge: true }).then(function() { return n; }); });
+  }).then(function(n) {
+    HZ_EQ.restock.forEach(function(x) { if (x.id === id) { x.storageTicket = true; x.storageNo = n || ""; } });
+    hzEqDraw(); hzEqDlg("📦 Request sent", '<div class="hz-eq-note">A restock request' + (n ? ' (#' + n + ')' : '') + ' for <b>' + hzEqEsc(r.n) + '</b> was sent to the Service Helpdesk for the Storage Room.</div>');
+  }).catch(function(e) { hzEqDlg("Not sent", '<div class="hz-eq-note">' + hzEqEsc((e && e.message) || "") + ' — check your connection and try again.</div>'); });
 }
 function hzEqRestocked(id) {
   var me = HZ_EQ.me || {};
@@ -20216,7 +20245,7 @@ function hzEqExpRows() {
 }
 function hzEqExpHtml() {
   var canAll = hzEqIsAdmin() || hzEqIsLog();
-  var rows = hzEqExpRows().filter(function(x) { return HZ_EQ.allRestock && canAll ? true : hzEqMine(x.t.owners); });
+  var rows = hzEqExpRows().filter(function(x) { return HZ_EQ.allRestock && canAll ? true : hzEqRelevant(x.t.doc, x.t.owners); });
   rows.sort(function(a, b) { return a.d - b.d; });
   var r = hzEqRemind();
   var h = '<div class="hz-eq-note">Expiration dates from the checks. You are reminded ' + r.days.slice().sort(function(a, b) { return b - a; }).map(function(d) { return d === 0 ? "on the day" : d + (d === 1 ? " day" : " days") + " before"; }).join(", ") + ' something expires. To change a date, check that bag or rig again.</div>';
@@ -20271,6 +20300,7 @@ function hzEqCss() {
     + P + ".hz-eq-pm{background:#000;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2;border:1.5px solid #555;border-radius:8px;padding:8px 10px;font-weight:700;font-size:.82rem;cursor:pointer;font-family:inherit;white-space:nowrap}"
     + P + ".hz-eq-pm.on.ok{background:#34c759;border-color:#34c759;color:#000;-webkit-text-fill-color:#000}"
     + P + ".hz-eq-pm.on.miss{background:#c62828;border-color:#c62828;color:#fff;-webkit-text-fill-color:#fff}"
+    + P + ".hz-eq-asked{font-size:.74rem;font-weight:700;color:#d4a017;-webkit-text-fill-color:#d4a017;border:1px dashed #d4a017;border-radius:8px;padding:6px 8px;white-space:nowrap}"
     + P + ".hz-eq-pm.cam{border-color:#d4a017;padding:7px 10px;font-size:1rem}"
     + P + ".hz-eq-date{background:#000;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2;border:1.5px solid #555;border-radius:8px;padding:7px 8px;font-family:inherit;font-size:.86rem;color-scheme:dark;max-width:150px}"
     + P + ".hz-eq-notes{width:100%;box-sizing:border-box;background:#000;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2;border:1px solid #333;border-radius:8px;padding:8px;font-family:inherit;font-size:.86rem;margin-top:4px}"
