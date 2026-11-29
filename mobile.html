@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.165"; window.M_BUILD = BUILD;
+  var BUILD = "9.166"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -19983,7 +19983,7 @@ function hzEqUp() {   // one step back inside; false = already at the top
 }
 function hzEqLeaveForm() {
   var f = HZ_EQ.form; if (!f) return;
-  var started = Object.keys(f.items).length || Object.keys(f.ans).length;
+  var started = Object.keys(f.items).length || Object.keys(f.ans).length || hzEqDatesChanged();
   if (!started) { HZ_EQ.form = null; hzEqDraw(); return; }
   hzEqDlg("Leave this check?", '<div class="hz-eq-note">What you marked so far is not saved.</div>', [["Keep checking", "hzEqDlgClose()", ""], ["Leave without saving", "hzEqDlgClose();HZ_EQ.form=null;hzEqDraw()", "red"]]);
 }
@@ -20066,7 +20066,7 @@ function hzEqStart(doc) {
   var t = HZ_EQ.targets.filter(function(x) { return x.doc === doc; })[0]; if (!t) return;
   var kind = t.kind === "rig" ? "rig" : "bag", perish = {};
   hzEqPerishList(kind).forEach(function(n) { var e = HZ_EQ.exp[t.doc + "__" + hzEqKey(n)]; perish[n] = (e && e.exp) || ""; });
-  HZ_EQ.form = { t: t, kind: kind, list: hzEqList(kind), items: {}, ans: {}, notes: {}, perish: perish, perish0: JSON.parse(JSON.stringify(perish)) };
+  HZ_EQ.form = { t: t, kind: kind, part: "list", list: hzEqList(kind), items: {}, ans: {}, notes: {}, perish: perish, perish0: JSON.parse(JSON.stringify(perish)) };
   HZ_EQ.scrollTop0 = true; hzEqDraw();
 }
 function hzEqLeft() {
@@ -20074,7 +20074,29 @@ function hzEqLeft() {
   f.list.forEach(function(s, si) { s.items.forEach(function(it, ii) { if (!((si + "|" + ii) in f.items)) n++; }); s.checks.forEach(function(q, qi) { if (!((si + "|" + qi) in f.ans)) n++; }); });
   return n;
 }
+// 12.670 (Sam: "save check should be only at the end of the checklist; medications and expiration should be a separate section
+// aside from the checklist"): the form has two parts — 📋 Checklist (💾 Save check at the very end) and 🧪 Medications & expiration
+// (its own 💾 Save dates; dates can be updated any time, without doing the whole check).
 function hzEqFormHtml() {
+  var f = HZ_EQ.form, pl = Object.keys(f.perish), changed = hzEqDatesChanged();
+  var tabs = '<div class="hz-eq-tabs"><button class="' + (f.part !== "exp" ? "on" : "") + '" onclick="HZ_EQ.form.part=\'list\';HZ_EQ.scrollTop0=true;hzEqDraw()">📋 Checklist' + (hzEqLeft() ? ' <span class="n">' + hzEqLeft() + '</span>' : '') + '</button>'
+    + (pl.length ? '<button class="' + (f.part === "exp" ? "on" : "") + '" onclick="HZ_EQ.form.part=\'exp\';HZ_EQ.scrollTop0=true;hzEqDraw()">🧪 Medications &amp; expiration' + (hzEqExpBad() ? ' <span class="n">' + hzEqExpBad() + '</span>' : '') + (changed ? ' •' : '') + '</button>' : '') + '</div>';
+  return tabs + (f.part === "exp" ? hzEqExpFormHtml() : hzEqListFormHtml());
+}
+function hzEqDatesChanged() { var f = HZ_EQ.form; return !!f && Object.keys(f.perish).some(function(n) { return (f.perish[n] || "") !== (f.perish0[n] || ""); }); }
+function hzEqExpBad() { var f = HZ_EQ.form; return f ? Object.keys(f.perish).filter(function(n) { var c = hzEqStatus(f.perish[n]).cls; return c === "bad" || c === "none"; }).length : 0; }
+function hzEqExpFormHtml() {
+  var f = HZ_EQ.form, t = f.t, pl = Object.keys(f.perish);
+  var h = '<div class="hz-eq-note">The expiration date of each medication and expiring item in <b>' + hzEqEsc(t.id) + '</b>. Type it, or tap 📷 and take a clear picture of the date — Gemini reads it for you. Reminders go to <b>' + hzEqEsc(hzEqOwnerTxt(t.owners)) + '</b> before anything expires.</div><div class="hz-eq-sec">';
+  pl.forEach(function(n, pi) {
+    var st = hzEqStatus(f.perish[n]);
+    h += '<div class="hz-eq-item exp ' + st.cls + '"><div class="w"><b>' + hzEqEsc(n) + '</b><small class="st">' + st.txt + (f.perish[n] ? ' · ' + hzEqMdy(f.perish[n]) : '') + '</small></div>'
+      + '<input type="date" class="hz-eq-date" value="' + hzEqEsc(f.perish[n]) + '" onchange="hzEqSetDate(' + pi + ',this.value)" aria-label="Expiration date — ' + hzEqEsc(n) + '">'
+      + '<button class="hz-eq-pm cam" title="Read the date from a picture" onclick="hzEqPhoto(' + pi + ')">📷</button></div>';
+  });
+  return h + '</div><div class="hz-eq-save"><button class="hz-eq-btn green big" onclick="hzEqSaveDates()">💾 Save dates</button></div>';
+}
+function hzEqListFormHtml() {
   var f = HZ_EQ.form, t = f.t;
   var h = '<div class="hz-eq-note">Restocked by <b>' + hzEqEsc(hzEqOwnerTxt(t.owner)) + '</b>. Tap <b>Present</b> or <b>Missing</b> on every item, and answer every question — tap a chosen answer again to clear it. Missing items are added to the restock list when you save.</div>';
   f.list.forEach(function(s, si) {
@@ -20093,19 +20115,9 @@ function hzEqFormHtml() {
     });
     h += '<textarea class="hz-eq-notes" rows="2" placeholder="Notes on ' + hzEqEsc(s.name) + ' (optional)" oninput="HZ_EQ.form.notes[' + si + ']=this.value">' + hzEqEsc(f.notes[si] || "") + '</textarea></div>';
   });
-  var pl = Object.keys(f.perish);
-  if (pl.length) {
-    h += '<div class="hz-eq-sec"><div class="hz-eq-sech"><b>🧪 Medications &amp; expiring items</b></div><div class="hz-eq-note">Check each expiration date. Type it, or tap 📷 and take a clear picture of the date — Gemini reads it for you.</div>';
-    pl.forEach(function(n, pi) {
-      var st = hzEqStatus(f.perish[n]);
-      h += '<div class="hz-eq-item exp ' + st.cls + '"><div class="w"><b>' + hzEqEsc(n) + '</b><small class="st">' + st.txt + (f.perish[n] ? ' · ' + hzEqMdy(f.perish[n]) : '') + '</small></div>'
-        + '<input type="date" class="hz-eq-date" value="' + hzEqEsc(f.perish[n]) + '" onchange="hzEqSetDate(' + pi + ',this.value)" aria-label="Expiration date — ' + hzEqEsc(n) + '">'
-        + '<button class="hz-eq-pm cam" title="Read the date from a picture" onclick="hzEqPhoto(' + pi + ')">📷</button></div>';
-    });
-    h += '</div>';
-  }
   var left = hzEqLeft();
   h += '<div class="hz-eq-save"><button class="hz-eq-btn green big" onclick="hzEqSave()">💾 Save check' + (left ? ' (' + left + ' left)' : '') + '</button></div>';
+  if (Object.keys(f.perish).length) h += '<div class="hz-eq-note" style="text-align:center;margin-top:8px">Expiration dates are in <a href="#" onclick="HZ_EQ.form.part=\'exp\';HZ_EQ.scrollTop0=true;hzEqDraw();return false" style="color:#d4a017">🧪 Medications &amp; expiration</a>.</div>';
   return h;
 }
 // 12.668 (Sam: "how do I unselect yes / no"): tapping the button that is already chosen clears it again
@@ -20170,19 +20182,33 @@ function hzEqSave() {
     var id = t.doc + "__" + hzEqKey(m.s + " " + m.n);
     if (HZ_EQ.restock.some(function(r) { return r.id === id; })) b.set(db.collection("equipRestock").doc(id), { open: false, doneAt: now, doneBy: me.unit || "", doneHow: "check" }, { merge: true });
   });
-  perish.forEach(function(p) {
-    if (p.exp === (f.perish0[p.n] || "")) return;
-    b.set(db.collection("equipExpiry").doc(t.doc + "__" + hzEqKey(p.n)), { target: t.doc, targetName: t.id, kind: f.kind, n: p.n, exp: p.exp, owners: t.owners, owner: t.owner, setAt: now, setBy: me.unit || "", remindedFor: [] }, { merge: true });
-  });
+  hzEqDateWrites(b, f, now);   // dates changed in the other part are saved with the check too
   f.saving = true;
   b.commit().then(function() {
     var who = hzEqOwnerTxt(t.owner), msg = missing.length ? missing.length + (missing.length === 1 ? ' item was' : ' items were') + ' added to the restock list for <b>' + hzEqEsc(who) + '</b>.' : 'Everything is present.';
     if (no.length) msg += '<br><br>Answered <b>No</b>:<br>• ' + no.map(hzEqEsc).join('<br>• ');
-    var expBad = perish.filter(function(p) { var s = hzEqStatus(p.exp).cls; return s === "bad"; }).map(function(p) { return p.n; });
-    if (expBad.length) msg += '<br><br>Expired — replace:<br>• ' + expBad.map(hzEqEsc).join('<br>• ');
     HZ_EQ.form = null;
     return hzEqLoad().then(function() { HZ_EQ.tab = missing.length && hzEqMine(t.owners) ? "restock" : "check"; hzEqDraw(); hzEqDlg("✓ Check saved", '<div class="hz-eq-note">' + msg + '</div>'); });
   }).catch(function(e) { f.saving = false; hzEqDlg("Not saved", '<div class="hz-eq-note">' + hzEqEsc((e && e.message) || "") + ' — check your connection and tap Save again.</div>'); });
+}
+function hzEqDateWrites(b, f, now) {
+  var me = HZ_EQ.me || {}, t = f.t, n = 0;
+  Object.keys(f.perish).forEach(function(k) {
+    var exp = f.perish[k] || ""; if (exp === (f.perish0[k] || "")) return;
+    n++; b.set(db.collection("equipExpiry").doc(t.doc + "__" + hzEqKey(k)), { target: t.doc, targetName: t.id, kind: f.kind, n: k, exp: exp, owners: t.owners, owner: t.owner, setAt: now, setBy: me.unit || "", remindedFor: [] }, { merge: true });
+  });
+  return n;
+}
+function hzEqSaveDates() {
+  var f = HZ_EQ.form; if (!f || f.savingDates) return;
+  if (!hzEqDatesChanged()) { hzEqDlg("Nothing changed", '<div class="hz-eq-note">No expiration date was changed.</div>'); return; }
+  var b = db.batch(), now = Date.now(), n = hzEqDateWrites(b, f, now);
+  f.savingDates = true;
+  b.commit().then(function() {
+    f.savingDates = false; f.perish0 = JSON.parse(JSON.stringify(f.perish));
+    var bad = Object.keys(f.perish).filter(function(k) { return hzEqStatus(f.perish[k]).cls === "bad"; });
+    return hzEqLoad().then(function() { hzEqDraw(); hzEqDlg("✓ Dates saved", '<div class="hz-eq-note">' + n + (n === 1 ? ' date' : ' dates') + ' saved for ' + hzEqEsc(f.t.id) + '.' + (bad.length ? '<br><br>Expired — replace:<br>• ' + bad.map(hzEqEsc).join('<br>• ') : '') + '</div>'); });
+  }).catch(function(e) { f.savingDates = false; hzEqDlg("Not saved", '<div class="hz-eq-note">' + hzEqEsc((e && e.message) || "") + ' — check your connection and try again.</div>'); });
 }
 // ── restock list ──
 function hzEqRestockHtml() {
@@ -20314,7 +20340,7 @@ function hzEqCss() {
     + P + ".hz-eq-btn.red{background:#c62828;border-color:#c62828;color:#fff;-webkit-text-fill-color:#fff}"
     + P + ".hz-eq-btn.big{width:100%;padding:14px;font-size:1rem}"
     + P + ".hz-eq-bar{display:flex;gap:6px;margin:0 0 8px}"
-    + P + ".hz-eq-save{position:sticky;bottom:0;padding:10px 0 4px;background:linear-gradient(transparent,#000 30%)}"
+    + P + ".hz-eq-save{padding:14px 0 6px}"
     + "#hz-eq-dlg{position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px}"
     + P + ".hz-eq-dlgbox{background:#000;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2;border:2px solid #d4a017;border-radius:14px;padding:16px;max-width:460px;width:100%;max-height:85vh;overflow:auto}"
     + P + ".hz-eq-dlgh{font-family:Oswald,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1.1rem;margin:0 0 10px}"
