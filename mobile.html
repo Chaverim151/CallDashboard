@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.189"; window.M_BUILD = BUILD;
+  var BUILD = "9.190"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -13163,6 +13163,9 @@ function mOpenTransportSheet(ci) {
   var hospSel = document.getElementById("m-tr-hospital");
   hospSel.innerHTML = '<option value="">Select hospital…</option>' + mHospitalOptionsHTML();
   hospSel.value = "";
+  // 12.697 (Sam: "when I select transport destination it should go straight to the list"): the hospital list opens with the sheet
+  hospSel._hpOpen = true; var _hb = hospSel.nextElementSibling; if (_hb && _hb.classList.contains("hz-hp")) _hb._open = true;
+  if (typeof hzHpDraw === "function") try { hzHpDraw(hospSel); } catch (x) {}
   var hs = document.getElementById("m-tr-hospital-other"); if (hs) { hs.value = ""; hs.style.display = "none"; }
   var hr = document.getElementById("m-tr-hosp-results"); if (hr) { hr.style.display = "none"; hr.innerHTML = ""; }
   var hc = document.getElementById("m-tr-hosp-chosen"); if (hc) hc.style.display = "none";
@@ -14871,6 +14874,7 @@ function hzHpDraw(sel) {
   if (!hzHpIsSel(sel)) return;
   var box = sel.nextElementSibling && sel.nextElementSibling.classList.contains("hz-hp") ? sel.nextElementSibling : null;
   if (!box) { box = document.createElement("div"); box.className = "hz-hp"; sel.parentNode.insertBefore(box, sel.nextSibling); }
+  if (box._open === undefined && sel._hpOpen) box._open = true;   // 12.697: the open state survives the box being made again
   sel.style.display = "none";
   var call = typeof mDispCallCache !== "undefined" && typeof mDispSelectedCallId !== "undefined" ? mDispCallCache[mDispSelectedCallId] : null;
   var esc = function(t) { return String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); };
@@ -14898,13 +14902,18 @@ function hzHpDraw(sel) {
   // 12.190 (Sam): when the divert statuses were last checked
   var ck = HZ_DV.data && HZ_DV.data.checkedAt ? new Date(HZ_DV.data.checkedAt) : null, old = ck && Date.now() - ck.getTime() > 20 * 60000;
   var upd = ck ? '<div class="hz-hp-upd' + (old ? ' old' : '') + '">🏥 Divert status ' + (old ? '⚠️ last checked ' : 'updated ') + ck.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + (old ? ' — may be out of date' : '') + '</div>' : '';
-  box.innerHTML = upd + head + '<div class="hz-hp-list"' + (box._open ? '' : ' style="display:none"') + '>' + rowsHtml + '</div>';
+  // 12.697 (Sam: the list opened and closed in a loop): background refreshes (divert status, distances, map lookups) redraw this
+  // box; only replace it when something actually changed, so a tap in progress isn't lost on a row that was swapped out.
+  var _html = upd + head + '<div class="hz-hp-list"' + (box._open ? '' : ' style="display:none"') + '>' + rowsHtml + '</div>';
+  if (box._html !== _html) { box.innerHTML = _html; box._html = _html; }
+  sel._hpOpen = !!box._open;
   var oth = document.getElementById(sel.id + "-other");   // 9.40 (Sam): "Other" → free-text destination
   if (!oth) { oth = document.createElement("input"); oth.type = "text"; oth.id = sel.id + "-other"; oth.className = "m-disp-input hz-hp-oth"; oth.placeholder = "Type the destination"; oth.autocomplete = "off"; oth.oninput = function() { if (typeof mUpdateTransportPrompts === "function") mUpdateTransportPrompts(); }; box.parentNode.insertBefore(oth, box.nextSibling); }
   if (sel.value === "Other") { oth.style.display = "block"; } else { oth.style.display = "none"; oth.value = ""; }
   box.onclick = function(e) {
     var hd = e.target.closest ? e.target.closest(".hz-hp-head") : null;
-    if (hd) { box._open = !box._open; hzHpDraw(sel); if (typeof mUpdateTransportPrompts === "function") try { mUpdateTransportPrompts(); } catch (x) {} return; }
+    if (hd) { var nw = Date.now(); if (box._tg && nw - box._tg < 450) return; box._tg = nw;   // 12.697: one tap = one toggle (no double fire)
+      box._open = !box._open; hzHpDraw(sel); if (typeof mUpdateTransportPrompts === "function") try { mUpdateTransportPrompts(); } catch (x) {} return; }
     var r = e.target.closest ? e.target.closest(".hz-hp-row") : null; if (!r) return;
     var o = sel.options[+r.getAttribute("data-i")]; if (!o) return;
     box._open = false;

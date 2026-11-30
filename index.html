@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.696">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.697">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -2804,7 +2804,7 @@ html[data-theme="basic"] .hz-tka-sel{color:#8a680f !important}</style>
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.696</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.697</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -21903,7 +21903,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.696";
+var DESKTOP_VERSION = "12.697";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -29152,6 +29152,9 @@ function mOpenTransportSheet(ci) {
   var hospSel = document.getElementById("m-tr-hospital");
   hospSel.innerHTML = '<option value="">Select hospital…</option>' + mHospitalOptionsHTML();
   hospSel.value = "";
+  // 12.697 (Sam: "when I select transport destination it should go straight to the list"): the hospital list opens with the sheet
+  hospSel._hpOpen = true; var _hb = hospSel.nextElementSibling; if (_hb && _hb.classList.contains("hz-hp")) _hb._open = true;
+  if (typeof hzHpDraw === "function") try { hzHpDraw(hospSel); } catch (x) {}
   var hs = document.getElementById("m-tr-hospital-other"); if (hs) { hs.value = ""; hs.style.display = "none"; }
   var hr = document.getElementById("m-tr-hosp-results"); if (hr) { hr.style.display = "none"; hr.innerHTML = ""; }
   var hc = document.getElementById("m-tr-hosp-chosen"); if (hc) hc.style.display = "none";
@@ -31087,6 +31090,7 @@ function hzHpDraw(sel) {
   if (!hzHpIsSel(sel)) return;
   var box = sel.nextElementSibling && sel.nextElementSibling.classList.contains("hz-hp") ? sel.nextElementSibling : null;
   if (!box) { box = document.createElement("div"); box.className = "hz-hp"; sel.parentNode.insertBefore(box, sel.nextSibling); }
+  if (box._open === undefined && sel._hpOpen) box._open = true;   // 12.697: the open state survives the box being made again
   sel.style.display = "none";
   var call = typeof mDispCallCache !== "undefined" && typeof mDispSelectedCallId !== "undefined" ? mDispCallCache[mDispSelectedCallId] : null;
   var esc = function(t) { return String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); };
@@ -31114,13 +31118,18 @@ function hzHpDraw(sel) {
   // 12.190 (Sam): when the divert statuses were last checked
   var ck = HZ_DV.data && HZ_DV.data.checkedAt ? new Date(HZ_DV.data.checkedAt) : null, old = ck && Date.now() - ck.getTime() > 20 * 60000;
   var upd = ck ? '<div class="hz-hp-upd' + (old ? ' old' : '') + '">🏥 Divert status ' + (old ? '⚠️ last checked ' : 'updated ') + ck.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + (old ? ' — may be out of date' : '') + '</div>' : '';
-  box.innerHTML = upd + head + '<div class="hz-hp-list"' + (box._open ? '' : ' style="display:none"') + '>' + rowsHtml + '</div>';
+  // 12.697 (Sam: the list opened and closed in a loop): background refreshes (divert status, distances, map lookups) redraw this
+  // box; only replace it when something actually changed, so a tap in progress isn't lost on a row that was swapped out.
+  var _html = upd + head + '<div class="hz-hp-list"' + (box._open ? '' : ' style="display:none"') + '>' + rowsHtml + '</div>';
+  if (box._html !== _html) { box.innerHTML = _html; box._html = _html; }
+  sel._hpOpen = !!box._open;
   var oth = document.getElementById(sel.id + "-other");   // 9.40 (Sam): "Other" → free-text destination
   if (!oth) { oth = document.createElement("input"); oth.type = "text"; oth.id = sel.id + "-other"; oth.className = "m-disp-input hz-hp-oth"; oth.placeholder = "Type the destination"; oth.autocomplete = "off"; oth.oninput = function() { if (typeof mUpdateTransportPrompts === "function") mUpdateTransportPrompts(); }; box.parentNode.insertBefore(oth, box.nextSibling); }
   if (sel.value === "Other") { oth.style.display = "block"; } else { oth.style.display = "none"; oth.value = ""; }
   box.onclick = function(e) {
     var hd = e.target.closest ? e.target.closest(".hz-hp-head") : null;
-    if (hd) { box._open = !box._open; hzHpDraw(sel); if (typeof mUpdateTransportPrompts === "function") try { mUpdateTransportPrompts(); } catch (x) {} return; }
+    if (hd) { var nw = Date.now(); if (box._tg && nw - box._tg < 450) return; box._tg = nw;   // 12.697: one tap = one toggle (no double fire)
+      box._open = !box._open; hzHpDraw(sel); if (typeof mUpdateTransportPrompts === "function") try { mUpdateTransportPrompts(); } catch (x) {} return; }
     var r = e.target.closest ? e.target.closest(".hz-hp-row") : null; if (!r) return;
     var o = sel.options[+r.getAttribute("data-i")]; if (!o) return;
     box._open = false;
