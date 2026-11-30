@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.214"; window.M_BUILD = BUILD;
+  var BUILD = "9.215"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -10842,8 +10842,15 @@ function hzMsgSend() {
 function hzMsgInbox(what) {
   var p = HZ_MSG.pop; if (!p || p.kind !== "inbox") return;
   var data = { inboxId: p.inboxId }; if (what === "dismiss") data.dismiss = true; else data.attachCallId = HZ_MSG.call && HZ_MSG.call.id;
-  mRelay("callMsgSend", data).then(function() { mToast(what === "dismiss" ? "Dismissed" : "✓ Attached to this call"); hzMsgClose(true); })
-    .catch(function(e) { mToast("Didn't work: " + e.message, true); });
+  var db_ = document.querySelector("#hz-msg-pop .hzm-btns .warn"); if (db_) { db_.disabled = true; db_.textContent = "Dismissing…"; }
+  mRelay("callMsgSend", data).then(function() { hzMsgClose(true); })
+    .catch(function(e) {   // 12.722 (Sam: "I can't clear it"): say why, inside the pop-up, instead of a toast that's gone in a second
+      var bb = document.querySelector("#hz-msg-pop .hzm-btns .warn"); if (bb) { bb.disabled = false; bb.textContent = "Dismiss"; }
+      var card = document.querySelector("#hz-msg-pop .hzm-pop-foot"), m = document.getElementById("hzm-ib-err");
+      if (card && !m) { m = document.createElement("div"); m.id = "hzm-ib-err"; m.className = "hzm-flag"; card.insertBefore(m, card.firstChild); }
+      if (m) m.textContent = "⚠ Couldn't dismiss: " + (e && e.message || "no answer from the server") + " — tap × to close it for now.";
+      mToast("Didn't work: " + (e && e.message), true);
+    });
 }
 // the section on the Manage Call page
 function hzMsgSectionHtml(call) {
