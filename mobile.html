@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.170"; window.M_BUILD = BUILD;
+  var BUILD = "9.171"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -19988,7 +19988,8 @@ function hzEqRsOwners(r) { var t = HZ_EQ.targets.filter(function(x) { return x.d
 function hzEqRelevant(targetDoc, owners) { if (hzEqMineTargets().some(function(t) { return t.doc === targetDoc; })) return true; return hzEqMine(owners); }
 function hzEqOwnList(o) { return Array.isArray(o) ? o : String(o || "logistics").split(/\s*,\s*/).filter(Boolean); }
 function hzEqOwnerTxt(o) { return hzEqOwnList(o).map(function(u) { return u === "logistics" ? "Logistics" : (HZ_EQ.me && u === HZ_EQ.me.unit ? "you (" + u + ")" : u); }).join(", "); }
-function hzEqMine(o) { if (!HZ_EQ.me) return false; return hzEqOwnList(o).some(function(u) { return (HZ_EQ.me.unit && u === HZ_EQ.me.unit) || (u === "logistics" && hzEqIsLog()); }); }
+function hzEqIsLogRole() { return !!(HZ_EQ.me && HZ_EQ.me.roles.indexOf("logistics") !== -1); }   // 12.675: admins no longer count as Logistics here
+function hzEqMine(o) { if (!HZ_EQ.me) return false; return hzEqOwnList(o).some(function(u) { return (HZ_EQ.me.unit && u === HZ_EQ.me.unit) || (u === "logistics" && hzEqIsLogRole()); }); }
 function hzEqLoad() {
   var p1 = db.collection("appdata").doc("equipCheck").get().then(function(s) { HZ_EQ.cfg = s.exists ? (s.data() || {}) : {}; }).catch(function() { HZ_EQ.cfg = {}; });
   var p2 = db.collection("vehicles").get().then(function(snap) {
@@ -20007,6 +20008,9 @@ function hzEqLoad() {
   return Promise.all([p1, p2, p3, p4, p5]);
 }
 // ── open / close / back ──
+function hzEqOpenTarget(doc, part) {   // 12.675: Admin ▸ Equipment Check ▸ 📊 All equipment ▸ Check now / Dates
+  HZ_EQ.fromAdmin = { doc: doc, part: part || "list" }; hzEqOpen();
+}
 function hzEqOpen() {
   if (typeof hzTlCss === "function") hzTlCss();
   if (typeof hzKbCss === "function") hzKbCss();
@@ -20018,12 +20022,17 @@ function hzEqOpen() {
   if (!HZ_EQ.hist && typeof mNav !== "undefined" && typeof mNavState === "function") { try { history.pushState(Object.assign({}, mNavState(), { hzOv: "eq" }), ""); HZ_EQ.hist = true; } catch (e) {} }
   HZ_EQ.form = null; HZ_EQ.tab = "check";
   o.innerHTML = '<div class="hz-tl-box hz-eq-box"><div class="hz-tl-top"><button class="hz-pop-back" onclick="hzEqBackBtn()">← Back</button><b style="flex:1">🎒 Equipment Check</b></div><div class="hz-tl-body"><div class="hz-kb-empty">Loading…</div></div></div>';
-  hzEqLoadMe().then(hzEqLoad).then(hzEqDraw);
+  hzEqLoadMe().then(hzEqLoad).then(function() {
+    var fa = HZ_EQ.fromAdmin;
+    if (fa && fa.doc) { hzEqStart(fa.doc); if (HZ_EQ.form) { HZ_EQ.form.part = fa.part; hzEqDraw(); return; } }
+    hzEqDraw();
+  });
 }
 function hzEqClose(fromBack) {
   hzEqDlgClose();
   var o = document.getElementById("hz-eq-pop"); if (o) o.remove();
   HZ_EQ.form = null;
+  if (HZ_EQ.fromAdmin) { HZ_EQ.fromAdmin = null; if (document.getElementById("adm-equip-body") && HZ_EQA.tab === "all") hzEqAdminOpen(); }
   if (HZ_EQ.hist) { HZ_EQ.hist = false; if (!fromBack && history.state && history.state.hzOv === "eq" && typeof mNav !== "undefined") { mNav.skipPop++; history.back(); } }
 }
 function hzEqUp() {   // one step back inside; false = already at the top
@@ -20034,8 +20043,9 @@ function hzEqUp() {   // one step back inside; false = already at the top
 function hzEqLeaveForm() {
   var f = HZ_EQ.form; if (!f) return;
   var started = Object.keys(f.items).length || Object.keys(f.ans).length || hzEqDatesChanged();
-  if (!started) { HZ_EQ.form = null; hzEqDraw(); return; }
-  hzEqDlg("Leave this check?", '<div class="hz-eq-note">What you marked so far is not saved.</div>', [["Keep checking", "hzEqDlgClose()", ""], ["Leave without saving", "hzEqDlgClose();HZ_EQ.form=null;hzEqDraw()", "red"]]);
+  var after = HZ_EQ.fromAdmin ? "hzEqClose()" : "HZ_EQ.form=null;hzEqDraw()";
+  if (!started) { if (HZ_EQ.fromAdmin) hzEqClose(); else { HZ_EQ.form = null; hzEqDraw(); } return; }
+  hzEqDlg("Leave this check?", '<div class="hz-eq-note">What you marked so far is not saved.</div>', [["Keep checking", "hzEqDlgClose()", ""], ["Leave without saving", "hzEqDlgClose();" + after, "red"]]);
 }
 function hzEqBack() {   // phone Back key
   if (hzEqUp()) { try { history.pushState(Object.assign({}, mNavState(), { hzOv: "eq" }), ""); HZ_EQ.hist = true; } catch (e) {} return "added"; }
@@ -20093,7 +20103,7 @@ function hzEqMineTargets() {
   });
 }
 function hzEqPickHtml() {
-  var T = HZ_EQ.targets.filter(function(t) { return t.kind !== "erv"; }), me = HZ_EQ.me && HZ_EQ.me.unit, all = hzEqIsLog();
+  var T = HZ_EQ.targets.filter(function(t) { return t.kind !== "erv"; }), me = HZ_EQ.me && HZ_EQ.me.unit, all = false;   // 12.675 (Sam: "anything that isn't assigned to me can be moved to the admin panel")
   if (!T.length) return '<div class="hz-kb-empty">No bags or ambulances are set up yet. An admin adds them in Admin ▸ Fleet ▸ Vehicles & Equipment.</div>';
   var mine = hzEqMineTargets();
   var personal = mine.filter(function(t) { return t.kind === "bag" && t.unit === me; });
@@ -20103,7 +20113,8 @@ function hzEqPickHtml() {
   h += '<div class="hz-eq-h">Your personal jump bag</div>' + (personal.length ? personal.map(hzEqTargetRow).join("") : '<div class="hz-eq-empty">No personal jump bag is assigned to you yet — an admin assigns it in Admin ▸ Equipment Check.</div>');
   if (myRigs.length) h += '<div class="hz-eq-h">Your ambulance' + (myRigs.length > 1 ? 's' : '') + '</div>' + myRigs.map(hzEqTargetRow).join("");
   if (vbags.length) h += '<div class="hz-eq-h">Bags in your vehicle' + (hzEqMyVehIds().length > 1 ? 's' : '') + '</div>' + vbags.map(hzEqTargetRow).join("");
-  if (!all && !myRigs.length && !vbags.length) h += '<div class="hz-eq-note" style="opacity:.75">You are not assigned to a vehicle. An admin adds you to one in Admin ▸ Equipment Check ▸ Vehicles &amp; units.</div>';
+  if (!myRigs.length && !vbags.length) h += '<div class="hz-eq-note" style="opacity:.75">You are not assigned to a vehicle. An admin adds you to one in Admin ▸ Equipment Check ▸ Vehicles &amp; units.</div>';
+  if (hzEqIsAdmin()) h += '<div class="hz-eq-note" style="opacity:.75;margin-top:12px">Everything else — every bag and ambulance, everyone\'s restock list and expiration dates — is in Admin ▸ Equipment Check ▸ 📊 All equipment.</div>';
   if (all) {   // Logistics and admins: everything else too
     var rigs = T.filter(function(t) { return t.kind === "rig" && mine.indexOf(t) === -1; }), other = T.filter(function(t) { return t.kind === "bag" && !t.unit && mine.indexOf(t) === -1; });   // 12.671 (Sam): other members' personal bags are never listed — only the member does his own
     if (rigs.length) h += '<div class="hz-eq-h">All ambulances</div>' + rigs.map(hzEqTargetRow).join("");
@@ -20262,7 +20273,7 @@ function hzEqSaveDates() {
 }
 // ── restock list ──
 function hzEqRestockHtml() {
-  var all = HZ_EQ.restock.slice(), canAll = hzEqIsAdmin() || hzEqIsLog();
+  var all = HZ_EQ.restock.slice(), canAll = false;   // 12.675: everyone's list → Admin ▸ Equipment Check ▸ 📊 All equipment
   var list = HZ_EQ.allRestock && canAll ? all : all.filter(function(r) { return hzEqRelevant(r.target, hzEqRsOwners(r)); });
   var h = '<div class="hz-eq-note">Items found missing in your equipment. Restock them, then tap <b>✓ Restocked</b>. If the storage room is out of it, tap <b>📦 Out of stock in storage room</b> — that sends a restock request for the storage room. Each member restocks his own bag; ambulances are restocked by Logistics.</div>';
   if (canAll) h += '<div class="hz-eq-bar"><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? '' : ' gold') + '" onclick="HZ_EQ.allRestock=false;hzEqDraw()">Mine</button><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? ' gold' : '') + '" onclick="HZ_EQ.allRestock=true;hzEqDraw()">Everyone\'s</button></div>';
@@ -20321,7 +20332,7 @@ function hzEqExpRows() {
   return rows;
 }
 function hzEqExpHtml() {
-  var canAll = hzEqIsAdmin() || hzEqIsLog();
+  var canAll = false;   // 12.675
   var rows = hzEqExpRows().filter(function(x) { return HZ_EQ.allRestock && canAll ? true : hzEqRelevant(x.t.doc, x.t.owners); });
   rows.sort(function(a, b) { return a.d - b.d; });
   var r = hzEqRemind();
@@ -20405,7 +20416,7 @@ function hzEqCss() {
    🧪 Expiring items · ⏰ Reminders. Assignments save the moment they are changed (vehicles records); the lists, expiring items and
    reminders save with their own 💾 button (appdata/equipCheck). The lists are edited row by row and stored in the same
    "## Section / Item (qty) / ? Question" text as before (hzEqParse / hzEqSerialize). */
-var HZ_EQA = { tab: "personal", users: [], veh: [], cfg: {}, which: "bag", lists: null, perish: null, days: null, every: 7, q: "", dirty: false };
+var HZ_EQA = { tab: "all", open: {}, st: null, users: [], veh: [], cfg: {}, which: "bag", lists: null, perish: null, days: null, every: 7, q: "", dirty: false };
 function hzEqSerialize(L) {
   var out = [];
   (L || []).forEach(function(sec) {
@@ -20420,7 +20431,7 @@ function hzEqAdminToast(t, bad) { if (typeof showToast === "function") showToast
 function hzEqAdminOpen() {
   var el = document.getElementById("adm-equip-body"); if (!el) return;
   hzEqAdminCss(); if (typeof hzEqCss === "function") hzEqCss();   // the in-app dialog styles
-  el.innerHTML = '<div class="hz-eqa-note">Loading…</div>';
+  el.innerHTML = '<div class="hz-eqa-note">Loading…</div>'; HZ_EQA.st = null;
   Promise.all([
     db.collection("appdata").doc("equipCheck").get().then(function(s) { HZ_EQA.cfg = s.exists ? (s.data() || {}) : {}; }).catch(function() { HZ_EQA.cfg = {}; }),
     db.collection("users").get().then(function(snap) { var a = []; snap.forEach(function(d) { var u = d.data() || {}; if (u.unit) a.push({ unit: String(u.unit), name: ((u.firstName || "") + " " + (u.lastName || "")).trim(), roles: (Array.isArray(u.roles) ? u.roles : []).concat(u.role ? [u.role] : []).map(function(r) { return String(r).toLowerCase(); }) }); }); a.sort(function(x, y) { return x.unit.localeCompare(y.unit, undefined, { numeric: true }); }); HZ_EQA.users = a; }).catch(function() { HZ_EQA.users = []; }),
@@ -20462,10 +20473,10 @@ function hzEqAdminDraw(top) {
   var sc = document.querySelector("#pg-admin .inner-scroll"), keep = sc ? sc.scrollTop : 0;
   var bags = HZ_EQA.veh.filter(function(v) { return v.kind === "bag"; }), vehs = HZ_EQA.veh.filter(function(v) { return v.kind !== "bag"; });
   var pc = bags.filter(function(b) { return b.unit; }).length;
-  var tabs = [["personal", "👤 Personal jump bags", pc], ["veh", "🚑 Vehicles & units", vehs.length], ["vbags", "🎒 Bags in vehicles", bags.filter(function(b) { return !b.unit; }).length],
+  var tabs = [["all", "📊 All equipment", 0], ["personal", "👤 Personal jump bags", pc], ["veh", "🚑 Vehicles & units", vehs.length], ["vbags", "🎒 Bags in vehicles", bags.filter(function(b) { return !b.unit; }).length],
     ["lists", "📋 Check lists", 0], ["exp", "🧪 Expiring items", 0], ["rem", "⏰ Reminders", 0]];
   var h = '<div class="hz-eqa-tabs">' + tabs.map(function(t) { return '<button class="' + (HZ_EQA.tab === t[0] ? "on" : "") + '" onclick="hzEqAdminTab(\'' + t[0] + '\')">' + t[1] + (t[2] ? ' <span class="n">' + t[2] + '</span>' : '') + '</button>'; }).join("") + '</div>';
-  h += HZ_EQA.tab === "veh" ? hzEqAdminVehHtml() : HZ_EQA.tab === "vbags" ? hzEqAdminBagsHtml() : HZ_EQA.tab === "lists" ? hzEqAdminListsHtml() : HZ_EQA.tab === "exp" ? hzEqAdminExpHtml() : HZ_EQA.tab === "rem" ? hzEqAdminRemHtml() : hzEqAdminPersonalHtml();
+  h += HZ_EQA.tab === "all" ? hzEqAdminAllHtml() : HZ_EQA.tab === "veh" ? hzEqAdminVehHtml() : HZ_EQA.tab === "vbags" ? hzEqAdminBagsHtml() : HZ_EQA.tab === "lists" ? hzEqAdminListsHtml() : HZ_EQA.tab === "exp" ? hzEqAdminExpHtml() : HZ_EQA.tab === "rem" ? hzEqAdminRemHtml() : hzEqAdminPersonalHtml();
   el.innerHTML = h + '<div id="eqa-msg" class="hz-eqa-dim" style="margin-top:8px"></div>';
   if (sc) sc.scrollTop = top ? Math.min(keep, el.getBoundingClientRect().top + sc.scrollTop - 80) : keep;
 }
@@ -20475,6 +20486,51 @@ function hzEqAdminChip(label, onx, title) { return '<span class="hz-eqa-chip">' 
 function hzEqAdminSave1(doc, patch, msg) {
   return db.collection("vehicles").doc(doc).set(patch, { merge: true }).then(function() { return hzEqAdminLoadVeh(); }).then(function() { hzEqAdminDraw(); if (msg) hzEqAdminToast(msg); })
     .catch(function(e) { hzEqAdminToast("Error: " + e.message, true); });
+}
+// ── 📊 All equipment (12.675, Sam: "anything that isn't assigned to me in terms of equipment can be moved to the admin panel") ──
+// Every bag and ambulance: who restocks it, the last check, what is waiting to be restocked and what is expired / expiring;
+// open a row to see the items (✓ Restocked) and dates; 📋 Check now / 🧪 Dates open that check in the Equipment Check window.
+function hzEqAdminLoadStatus() {
+  var st = { last: {}, rs: [], exp: [] };
+  return Promise.all([
+    db.collection("equipChecks").orderBy("at", "desc").limit(400).get().then(function(snap) { snap.forEach(function(d) { var c = d.data(); if (!st.last[c.target] || (c.at || 0) > (st.last[c.target].at || 0)) st.last[c.target] = c; }); }).catch(function() {}),
+    db.collection("equipRestock").where("open", "==", true).get().then(function(snap) { snap.forEach(function(d) { st.rs.push(Object.assign({ id: d.id }, d.data())); }); }).catch(function() {}),
+    db.collection("equipExpiry").get().then(function(snap) { snap.forEach(function(d) { var e = d.data(); if (e && e.exp) st.exp.push(Object.assign({ id: d.id }, e)); }); }).catch(function() {})
+  ]).then(function() { HZ_EQA.st = st; });
+}
+function hzEqAdminAllHtml() {
+  if (!HZ_EQA.st) { hzEqAdminLoadStatus().then(function() { if (HZ_EQA.tab === "all") hzEqAdminDraw(); }); return '<div class="hz-eqa-card"><div class="hz-eqa-note">Loading…</div></div>'; }
+  var st = HZ_EQA.st, byId = {}; HZ_EQA.veh.forEach(function(v) { byId[v.id] = v; });
+  HZ_EQ.vehById = {}; HZ_EQA.veh.forEach(function(v) { HZ_EQ.vehById[v.id] = { kind: v.kind, units: v.units || [] }; });
+  var T = HZ_EQA.veh.filter(function(v) { return v.kind !== "erv"; }).map(function(v) { var t = { doc: v.doc, id: v.id, kind: v.kind, unit: v.unit, units: v.units || [], assignedTo: v.assignedTo }; t.owners = hzEqOwners(t); return t; });
+  var rsN = 0, badN = 0;
+  var rows = T.map(function(t) {
+    var rs = st.rs.filter(function(r) { return r.target === t.doc; }), ex = st.exp.filter(function(e) { return e.target === t.doc; }).map(function(e) { return { e: e, s: hzEqStatus(e.exp) }; });
+    var bad = ex.filter(function(x) { return x.s.cls === "bad"; }).length, soon = ex.filter(function(x) { return x.s.cls === "soon"; }).length, l = st.last[t.doc];
+    rsN += rs.length; badN += bad;
+    var who = t.kind === "rig" ? "Ambulance" + (t.units.length ? " · units " + t.units.join(", ") : "") : (t.unit ? "Personal · " + hzEqAdminWho(t.unit) : (t.assignedTo ? "In " + t.assignedTo : "Not in a vehicle"));
+    var h = '<div class="hz-eqa-line"><div class="who"><b>' + (t.kind === "rig" ? "🚑 " : "🎒 ") + hzEqEsc(t.id) + '</b><small>' + hzEqEsc(who) + '</small><small>Restocked by ' + hzEqEsc(hzEqOwnList(t.owners).map(function(u) { return u === "logistics" ? "Logistics" : u; }).join(", ")) + '</small></div>'
+      + '<div class="what"><span class="hz-eqa-dim">' + (l ? "Last checked " + hzEqWhen(l.at) + " by " + hzEqEsc(l.unit || l.name || "") + (l.missing && l.missing.length ? " · " + l.missing.length + " missing" : "") + (l.no && l.no.length ? " · " + l.no.length + " answered No" : "") : "Never checked") + '</span>'
+      + (rs.length ? '<span class="hz-eqa-tag red">' + rs.length + ' to restock</span>' : '') + (bad ? '<span class="hz-eqa-tag red">' + bad + ' expired</span>' : '') + (soon ? '<span class="hz-eqa-tag gold">' + soon + ' expiring</span>' : '') + '</div>'
+      + '<div class="act">' + (rs.length || ex.length ? '<button class="hz-eqa-btn sm" onclick="HZ_EQA.open[\'' + hzEqEsc(t.doc) + '\']=!HZ_EQA.open[\'' + hzEqEsc(t.doc) + '\'];hzEqAdminDraw()">' + (HZ_EQA.open[t.doc] ? "▾ Hide" : "▸ Details") + '</button>' : '')
+      + '<button class="hz-eqa-btn sm gold" onclick="hzEqOpenTarget(\'' + hzEqEsc(t.doc) + '\',\'list\')">📋 Check now</button><button class="hz-eqa-btn sm" onclick="hzEqOpenTarget(\'' + hzEqEsc(t.doc) + '\',\'exp\')">🧪 Dates</button></div></div>';
+    if (HZ_EQA.open[t.doc]) {
+      h += '<div class="hz-eqa-detail">';
+      if (rs.length) h += '<div class="hz-eqa-sub">To restock</div>' + rs.map(function(r) { return '<div class="hz-eqa-irow"><span class="n">' + hzEqEsc(r.n) + ' <span class="hz-eqa-dim">· ' + hzEqEsc(r.s) + (r.q ? ' · need ' + hzEqEsc(r.q) : '') + ' · since ' + hzEqWhen(r.addedAt) + (r.storageTicket ? ' · 📦 storage room asked' + (r.storageNo ? ' #' + hzEqEsc(r.storageNo) : '') : '') + '</span></span><button class="hz-eqa-btn sm" onclick="hzEqAdminRestocked(\'' + hzEqEsc(r.id) + '\')">✓ Restocked</button></div>'; }).join("");
+      if (ex.length) h += '<div class="hz-eqa-sub">Expiration dates</div>' + ex.sort(function(a, b) { return String(a.e.exp).localeCompare(String(b.e.exp)); }).map(function(x) { return '<div class="hz-eqa-irow"><span class="n">' + hzEqEsc(x.e.n) + ' <span class="hz-eqa-dim">· ' + hzEqMdy(x.e.exp) + '</span></span><span class="hz-eqa-tag ' + (x.s.cls === "bad" ? "red" : x.s.cls === "soon" ? "gold" : "ok") + '">' + x.s.txt + '</span></div>'; }).join("");
+      h += '</div>';
+    }
+    return h;
+  }).join("");
+  return '<div class="hz-eqa-card"><div class="hz-eqa-h">📊 All equipment</div><div class="hz-eqa-note">Every bag and ambulance in one place — the Equipment Check tile only shows members what is assigned to them. <b>📋 Check now</b> opens the check for that bag or ambulance; <b>🧪 Dates</b> opens its expiration dates; <b>▸ Details</b> shows what is waiting to be restocked and the dates.</div>'
+    + '<div class="hz-eqa-row"><span class="hz-eqa-tag ' + (rsN ? "red" : "ok") + '">' + rsN + ' item' + (rsN === 1 ? '' : 's') + ' to restock</span><span class="hz-eqa-tag ' + (badN ? "red" : "ok") + '">' + badN + ' expired</span><button class="hz-eqa-btn sm" onclick="HZ_EQA.st=null;hzEqAdminDraw()">↻ Refresh</button></div>'
+    + (rows || '<div class="hz-eqa-dim">No bags or ambulances yet.</div>') + '</div>';
+}
+function hzEqAdminRestocked(id) {
+  var me = firebase.auth().currentUser;
+  db.collection("equipRestock").doc(id).set({ open: false, doneAt: Date.now(), doneBy: "admin", doneHow: "admin" }, { merge: true }).then(function() {
+    if (HZ_EQA.st) HZ_EQA.st.rs = HZ_EQA.st.rs.filter(function(r) { return r.id !== id; }); hzEqAdminDraw(); hzEqAdminToast("✓ Marked restocked");
+  }).catch(function(e) { hzEqAdminToast("Error: " + e.message, true); });
 }
 // ── 👤 Personal jump bags ──
 function hzEqAdminPersonalHtml() {
@@ -20655,6 +20711,10 @@ function hzEqAdminCss() {
     + ".hz-eqa-x{background:transparent;color:#ff6b6b;border:1px solid #c62828;border-radius:8px;width:30px;height:30px;cursor:pointer;font-weight:700;font-size:1rem}"
     + ".hz-eqa-two{display:grid;grid-template-columns:1fr 1fr;gap:16px}"
     + ".hz-eqa-dim{font-size:.8rem;color:var(--gray,#9aa0a6)}"
+    + ".hz-eqa-line .who small + small{margin-top:1px}"
+    + ".hz-eqa-tag{display:inline-block;font-size:.74rem;font-weight:700;border-radius:999px;padding:3px 9px;white-space:nowrap}"
+    + ".hz-eqa-tag.red{background:#c62828;color:#fff}.hz-eqa-tag.gold{background:#d4a017;color:#000}.hz-eqa-tag.ok{background:#34c759;color:#000}"
+    + ".hz-eqa-detail{margin:0 0 8px 12px;padding:6px 10px 10px;border-left:3px solid #d4a017}"
     + ".hz-eqa-btn{background:#000;color:#d4a017;border:2px solid #d4a017;border-radius:10px;padding:7px 13px;font-weight:700;cursor:pointer;font-family:inherit;font-size:.84rem}"
     + ".hz-eqa-btn.sm{padding:4px 9px;font-size:.78rem;border-radius:8px}.hz-eqa-btn.big{padding:10px 22px;font-size:.95rem}"
     + ".hz-eqa-btn.gold{background:#d4a017;color:#000}.hz-eqa-btn.red{background:#c62828;border-color:#c62828;color:#fff}"
