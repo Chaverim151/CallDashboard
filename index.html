@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.691">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.692">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -2804,7 +2804,7 @@ html[data-theme="basic"] .hz-tka-sel{color:#8a680f !important}</style>
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.691</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.692</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -21903,7 +21903,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.691";
+var DESKTOP_VERSION = "12.692";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -26973,6 +26973,43 @@ function hzMsgOnCall(call) {
   if (HZ_MSG.pop && HZ_MSG.pop.kind === "inbox") { hzMsgDraw(); return; }   // shows "Attach to this call" once the call is known
   if (fresh.length && !HZ_MSG.pop) hzMsgOpen({ kind: "call", callId: call.id, toUnit: fresh[fresh.length - 1].unit });
 }
+// 12.692 (Sam: "every message should get a popup"): dispatchers get the pop-up for a member's message on ANY active call,
+// on any page — not only on the open call's page. One listener on the active calls; texts from units not on a call
+// (smsInbox) are watched the same way. The first time on a device, messages already there count as seen (no flood).
+function hzMsgCallById(id) {
+  if (HZ_MSG.call && HZ_MSG.call.id === id) return HZ_MSG.call;
+  return (HZ_MSG.calls && HZ_MSG.calls[id]) || null;
+}
+function hzMsgFresh(call) { var seen = hzMsgSeen(); return ((call && call.msgThread) || []).filter(function(m) { return m && m.dir === "in" && m.id && !seen[m.id]; }); }
+function hzMsgCanPop() {
+  try {
+    if (typeof db === "undefined" || !firebase.auth().currentUser) return false;
+    if (typeof mCanDispatchNow === "function") return !!mCanDispatchNow();
+    if (typeof hzCanDispatchNow === "function") return !!hzCanDispatchNow();
+  } catch (e) {}
+  return false;
+}
+function hzMsgGlobalTick() {
+  var ok = hzMsgCanPop();
+  if (ok && !HZ_MSG.global) {
+    HZ_MSG.global = true; HZ_MSG.calls = {};
+    hzMsgInboxStart();
+    var first = !localStorage.getItem("hzMsgGlobalInit");
+    HZ_MSG.callsUnsub = db.collection("activeCalls").where("status", "==", "active").onSnapshot(function(q) {
+      var map = {}; q.forEach(function(d) { map[d.id] = Object.assign({ id: d.id }, d.data()); }); HZ_MSG.calls = map;
+      if (first) { first = false; Object.keys(map).forEach(function(k) { hzMsgMarkSeen(map[k].msgThread); }); try { localStorage.setItem("hzMsgGlobalInit", "1"); } catch (e) {} }
+      var p = HZ_MSG.pop;
+      if (p && p.kind === "call" && map[p.callId]) { hzMsgDraw(); hzMsgMarkSeen(hzMsgFresh(hzMsgCallById(p.callId))); return; }
+      if (p) return;   // another pop-up is open — this one comes up when it closes (hzMsgRecheck)
+      var ids = Object.keys(map).filter(function(k) { return hzMsgFresh(map[k]).length; });
+      if (ids.length) { var fr = hzMsgFresh(map[ids[0]]); hzMsgOpen({ kind: "call", callId: ids[0], toUnit: fr[fr.length - 1].unit }); }
+    }, function(e) { console.warn("messages (calls):", e.message); });
+  } else if (!ok && HZ_MSG.global) {
+    HZ_MSG.global = false; if (HZ_MSG.callsUnsub) { HZ_MSG.callsUnsub(); HZ_MSG.callsUnsub = null; } HZ_MSG.calls = {};
+    if (HZ_MSG.inboxUnsub) { HZ_MSG.inboxUnsub(); HZ_MSG.inboxUnsub = null; } hzMsgClose(true);
+  }
+}
+setInterval(function() { try { hzMsgGlobalTick(); } catch (e) {} }, 4000);
 function hzMsgInboxStart() {
   if (HZ_MSG.inboxUnsub || typeof db === "undefined") return;
   HZ_MSG.inboxUnsub = db.collection("smsInbox").where("handled", "==", false).onSnapshot(function(q) {
@@ -26986,10 +27023,13 @@ function hzMsgInboxStart() {
 function hzMsgRecheck() {
   if (HZ_MSG.pop) return;
   if (HZ_MSG.call) { hzMsgOnCall(HZ_MSG.call); if (HZ_MSG.pop) return; }
+  var cid = Object.keys(HZ_MSG.calls || {}).filter(function(k) { return hzMsgFresh(HZ_MSG.calls[k]).length; })[0];   // 12.692
+  if (cid) { var fr = hzMsgFresh(HZ_MSG.calls[cid]); hzMsgOpen({ kind: "call", callId: cid, toUnit: fr[fr.length - 1].unit }); return; }
   var seen = hzMsgSeen(), ib = HZ_MSG.inbox.filter(function(x) { return (x.thread || []).some(function(m) { return m.dir === "in" && m.id && !seen[m.id]; }); })[0];
   if (ib) hzMsgOpen({ kind: "inbox", inboxId: ib.id });
 }
-function hzMsgInboxStop() { if (HZ_MSG.inboxUnsub) { HZ_MSG.inboxUnsub(); HZ_MSG.inboxUnsub = null; } HZ_MSG.call = null; hzMsgClose(true); }
+function hzMsgInboxStop() { if (HZ_MSG.global) { HZ_MSG.call = null; return; }   // 12.692: keeps watching app-wide
+  if (HZ_MSG.inboxUnsub) { HZ_MSG.inboxUnsub(); HZ_MSG.inboxUnsub = null; } HZ_MSG.call = null; hzMsgClose(true); }
 function hzMsgOpen(p) {
   hzMsgCss(); HZ_MSG.pop = p;
   var el = document.getElementById("hz-msg-pop");
@@ -27001,7 +27041,7 @@ function hzMsgClose(silent) {
   var p = HZ_MSG.pop; HZ_MSG.pop = null;
   var el = document.getElementById("hz-msg-pop"); if (el) el.style.display = "none";
   if (!p || silent) return;
-  if (p.kind === "call" && HZ_MSG.call) hzMsgMarkSeen(HZ_MSG.call.msgThread);
+  if (p.kind === "call") { var pc = hzMsgCallById(p.callId); if (pc) hzMsgMarkSeen(pc.msgThread); }
   if (p.kind === "inbox") { var ib = HZ_MSG.inbox.filter(function(x) { return x.id === p.inboxId; })[0]; if (ib) hzMsgMarkSeen(ib.thread); }
   setTimeout(hzMsgRecheck, 60);   // anything else waiting pops up next
 }
@@ -27010,7 +27050,7 @@ function hzMsgDraw() {
   var keep = document.getElementById("hzm-text"), draft = keep ? keep.value : "";
   var h = '<div class="hzm-card">';
   if (p.kind === "call") {
-    var call = HZ_MSG.call || {}, units = hzMsgCallUnits(call);
+    var call = hzMsgCallById(p.callId) || HZ_MSG.call || {}, units = hzMsgCallUnits(call);
     (call.msgThread || []).forEach(function(m) { if (m.dir === "in" && m.unit && units.indexOf(m.unit) === -1) units.push(m.unit); });
     var to = p.toUnit || units[0] || "";
     h += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><div style="font-family:Oswald,sans-serif;font-weight:700;font-size:1rem;color:var(--white)">💬 Messages — ' + hzMsgEsc(String(call.address || "").split("—")[0]) + '</div>'
