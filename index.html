@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.670">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.672">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -2804,7 +2804,7 @@ html[data-theme="basic"] .hz-tka-sel{color:#8a680f !important}</style>
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.670</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.672</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -3352,6 +3352,15 @@ html[data-theme="basic"] .hz-tka-sel{color:#8a680f !important}</style>
           <div style="font-family:'Oswald',sans-serif;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;font-size:0.8rem;margin-bottom:6px">💬 WhatsApp</div>
           <label style="display:flex;gap:8px;align-items:center;font-weight:700;text-transform:none;letter-spacing:0;font-size:.9rem;color:#d4a017;margin:0 0 6px;cursor:pointer"><input type="checkbox" id="wa-allow" onchange="hzWaAllow(this.checked)" style="width:auto;margin:0;accent-color:#d4a017">Allow WhatsApp</label>
           <p style="font-size:0.8rem;line-height:1.55;margin:0 0 10px;color:#d4a017;opacity:.85">When on, each member can choose <b>Text</b>, <b>WhatsApp</b> or <b>Both</b> in My Settings. Every text notification then goes the way they chose. If WhatsApp doesn't go through, they get the normal text instead.</p>
+          <!-- 12.672 (Sam: "can we at least connect WhatsApp"): members message dispatch on WhatsApp — two-way, like texts to 833-841-1732 -->
+          <div style="border-top:1px solid rgba(212,160,23,.4);margin:10px 0;padding-top:10px">
+            <div style="font-weight:700;font-size:.88rem;margin-bottom:4px">↩️ WhatsApp replies from members</div>
+            <p style="font-size:0.8rem;line-height:1.55;margin:0 0 8px;color:#d4a017;opacity:.85"><b>Where it takes effect:</b> a member who sends a WhatsApp message to the CAD WhatsApp number while he is on a call — it pops up on that call's Manage Call page, just like a text to 833-841-1732, and the dispatcher's reply goes back to him on WhatsApp. If he isn't on a call, the dispatcher still sees it (flagged) and he gets the automatic "not assigned to a call" answer. Turning it on connects the WhatsApp server to the system — the WhatsApp connection restarts for a few seconds.</p>
+            <button class="edit-mode-btn" onclick="hzWaIn('on')">🔗 Connect WhatsApp replies</button>
+            <button class="edit-mode-btn" onclick="hzWaIn('off')">Turn off</button>
+            <button class="edit-mode-btn" onclick="hzWaIn('status')">Check</button>
+            <div id="hz-wain" style="margin-top:6px;font-size:.82rem;color:#fff"></div>
+          </div>
           <p style="font-size:0.8rem;margin:0;color:#d4a017">The WhatsApp server address, session and key (and Check connection / test) are in <a href="javascript:void(0)" style="color:#fff" onclick="setAdminTab('org');setTimeout(function(){var e=document.getElementById('adm-keys');if(e)e.scrollIntoView({block:'start'});},300)">Admin ▸ Organization ▸ 🔑 Service Keys</a>.</p>
         </div>
       </div>
@@ -12778,6 +12787,16 @@ function tplSendIsOn(which, ch) {
 }
 // One table of every message with its Text / Push / Notification group boxes (built from the picker's own list,
 // so names and grouping always match). Tapping a message name opens it in the editor below.
+// 12.672: connect / disconnect / check the WhatsApp replies (server waInboundSetup → the WAHA webhook)
+function hzWaIn(action) {
+  var el = document.getElementById("hz-wain"); if (!el) return;
+  el.textContent = action === "status" ? "Checking…" : action === "on" ? "Connecting…" : "Turning off…";
+  mRelay("waInboundSetup", { action: action }).then(function(r) {
+    el.innerHTML = (r.on ? "✅ <b>On</b> — WhatsApp messages from members reach the dispatcher." : "⛔ <b>Off</b> — WhatsApp messages from members don't reach the system.")
+      + (r.allowed ? "" : "<br>⚠ “Allow WhatsApp” above is off — nothing goes out or comes in on WhatsApp until it's on.")
+      + (r.status && r.status !== "WORKING" ? "<br>⚠ The WhatsApp connection says: " + hzMsgEsc(r.status) : "");
+  }).catch(function(e) { el.textContent = "Couldn't reach the WhatsApp server: " + e.message + " (has the server update been deployed?)"; });
+}
 function hzMsgShowLink() {
   var el = document.getElementById("hz-msg-link"); if (!el) return;
   el.textContent = "Loading…";
@@ -21880,7 +21899,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.670";
+var DESKTOP_VERSION = "12.672";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -26883,7 +26902,7 @@ function hzMsgThreadHtml(list, opts) {
   if (!list.length) return '<div style="font-size:.78rem;color:var(--gray)">No messages yet.</div>';
   return '<div class="hzm-thread"' + (opts.full ? ' style="max-height:none"' : '') + '>' + list.map(function(m) {
     var inb = m.dir === "in";
-    var who = inb ? ((m.unit || m.phone || "Unknown") + (m.via === "app" ? " · app" : " · text")) : ((m.by || "Dispatch") + " → " + (m.toUnit || m.phone || ""));
+    var who = inb ? ((m.unit || m.phone || "Unknown") + (m.via === "app" ? " · app" : m.via === "wa" ? " · WhatsApp" : " · text")) : ((m.by || "Dispatch") + " → " + (m.toUnit || m.phone || ""));
     return '<div class="hzm-b ' + (inb ? "hzm-in" : "hzm-out") + '"><div class="hzm-meta">' + hzMsgEsc(who) + ' · ' + hzMsgEsc(m.time || "") + (m.notAssigned ? ' · ⚠ not assigned when sent' : '') + '</div>' + hzMsgEsc(m.text) + '</div>';
   }).join("") + '</div>';
 }
@@ -26991,7 +27010,7 @@ function hzMsgSectionHtml(call) {
 // timeline / call log entries
 function hzMsgTimelineEntries(call) {
   return (call.msgThread || []).filter(Boolean).map(function(m) {
-    return { time: m.time || "", icon: "💬", text: m.dir === "in" ? (m.unit || m.phone || "Unknown") + (m.via === "app" ? " (app)" : " (text)") + ": " + m.text : (m.by || "Dispatch") + " → " + (m.toUnit || "") + ": " + m.text, color: m.dir === "in" ? "#7ab8f5" : "#7dedb5", by: "", at: m.at || "" };
+    return { time: m.time || "", icon: "💬", text: m.dir === "in" ? (m.unit || m.phone || "Unknown") + (m.via === "app" ? " (app)" : m.via === "wa" ? " (WhatsApp)" : " (text)") + ": " + m.text : (m.by || "Dispatch") + " → " + (m.toUnit || "") + ": " + m.text, color: m.dir === "in" ? "#7ab8f5" : "#7dedb5", by: "", at: m.at || "" };
   });
 }
 function hzMsgLogSection(call) {
@@ -37127,7 +37146,7 @@ function hzEqPickHtml() {
   if (vbags.length) h += '<div class="hz-eq-h">Bags in your vehicle' + (hzEqMyVehIds().length > 1 ? 's' : '') + '</div>' + vbags.map(hzEqTargetRow).join("");
   if (!all && !myRigs.length && !vbags.length) h += '<div class="hz-eq-note" style="opacity:.75">You are not assigned to a vehicle. An admin adds you to one in Admin ▸ Equipment Check ▸ Vehicles &amp; units.</div>';
   if (all) {   // Logistics and admins: everything else too
-    var rigs = T.filter(function(t) { return t.kind === "rig" && mine.indexOf(t) === -1; }), other = T.filter(function(t) { return t.kind === "bag" && mine.indexOf(t) === -1; });
+    var rigs = T.filter(function(t) { return t.kind === "rig" && mine.indexOf(t) === -1; }), other = T.filter(function(t) { return t.kind === "bag" && !t.unit && mine.indexOf(t) === -1; });   // 12.671 (Sam): other members' personal bags are never listed — only the member does his own
     if (rigs.length) h += '<div class="hz-eq-h">All ambulances</div>' + rigs.map(hzEqTargetRow).join("");
     if (other.length) h += '<div class="hz-eq-h">All other bags</div>' + other.map(hzEqTargetRow).join("");
   }
