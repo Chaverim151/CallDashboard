@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.218"; window.M_BUILD = BUILD;
+  var BUILD = "9.219"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -17693,7 +17693,9 @@ function hzTkaCan(isAdmin) { return hzTkaMe().ticketSupervisor === true; }   // 
 function hzTkaEsc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function(c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 function hzTkaName(u) { return ((u.unit || "") + " " + (u.firstName || "") + " " + (u.lastName || "")).trim(); }
 function hzTkaLoad(done) {
-  if (HZ_TKA.people) return done();
+  // 12.727 (Sam: "I changed 302's unit number in Users — why didn't it update in Assign tickets?"): the list was read once
+  // and kept until the page reloaded. Now it's read fresh each time a ticket is opened (kept only for 20 seconds).
+  if (HZ_TKA.people && Date.now() - (HZ_TKA.at || 0) < 20000) return done();
   if (HZ_TKA.loading) return setTimeout(function() { hzTkaLoad(done); }, 300);
   HZ_TKA.loading = true;
   db.collection("users").get().then(function(snap) {
@@ -17704,7 +17706,7 @@ function hzTkaLoad(done) {
       if (roles.indexOf("logistics") === -1 && String(u.role || "").toLowerCase() !== "logistics" && u.ticketSupervisor !== true) return;
       u._handler = true; l.push(u); });
     l.sort(function(a, b) { return String(a.unit || "").localeCompare(String(b.unit || ""), undefined, { numeric: true }); });
-    HZ_TKA.people = l; HZ_TKA.loading = false; done();
+    HZ_TKA.people = l; HZ_TKA.at = Date.now(); HZ_TKA.loading = false; done();
   }).catch(function() { HZ_TKA.loading = false; HZ_TKA.people = []; done(); });
 }
 // The "Assign to…" row for a ticket's detail page (reopen = the function that redraws that page)
