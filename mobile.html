@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.171"; window.M_BUILD = BUILD;
+  var BUILD = "9.173"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -10662,7 +10662,12 @@ function hzMsgCss() {
       + P + ".hzm-reply .hzm-send[disabled]{opacity:.5}"
       + P + "#hz-msg-pop .hzm-card{background:#000 !important;border:2px solid #d4a017 !important;color:#f2f2f2}"
       + P + "#hz-msg-pop textarea," + P + "#hz-msg-pop select{background:#0d0d0d !important;color:#f2f2f2 !important;-webkit-text-fill-color:#f2f2f2 !important;border:1.5px solid #555 !important}"
-      + P + "#hz-msg-pop .hzm-btns .go{background:#34c759 !important;border-color:#34c759 !important;color:#000 !important}"; })("html body:not(#hzA):not(#hzB):not(#hzC) ");
+      + P + "#hz-msg-pop .hzm-btns .go{background:#34c759 !important;border-color:#34c759 !important;color:#000 !important}"
+      // 12.678 (Sam: "visibility issue" — the pop-up's dispatch / auto-reply bubble was black text on black): beat the older pop-up bubble rule
+      + P + "#hz-msg-pop .hzm-b.hzm-out{background:#34c759 !important;border:1px solid #34c759 !important;color:#000 !important;-webkit-text-fill-color:#000 !important}"
+      + P + "#hz-msg-pop .hzm-b.hzm-in{background:#1c1c1c !important;border:1px solid rgba(212,160,23,.55) !important;color:#f2f2f2 !important;-webkit-text-fill-color:#f2f2f2 !important}"
+      + P + "#hz-msg-pop .hzm-b.hzm-out .hzm-meta{color:rgba(0,0,0,.65) !important;-webkit-text-fill-color:rgba(0,0,0,.65) !important}"
+      + P + "#hz-msg-pop .hzm-b.hzm-in .hzm-meta{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}"; })("html body:not(#hzA):not(#hzB):not(#hzC) ");
   document.head.appendChild(st);
 }
 function hzMsgThreadHtml(list, opts) {
@@ -19985,7 +19990,7 @@ function hzEqOwners(t) {   // who restocks it: [units] or ["logistics"]
 function hzEqRsOwners(r) { var t = HZ_EQ.targets.filter(function(x) { return x.doc === r.target; })[0]; return t ? t.owners : (Array.isArray(r.owners) ? r.owners : hzEqOwnList(r.owner)); }   // who restocks it NOW (assignments can change)
 // 12.667 (Sam: "units should only see restock lists relevant to them"): an item is relevant when it is for one of the member's own
 // bags / vehicles / ambulances (hzEqMineTargets), or he is one of the units that restocks it (Logistics: everything Logistics restocks).
-function hzEqRelevant(targetDoc, owners) { if (hzEqMineTargets().some(function(t) { return t.doc === targetDoc; })) return true; return hzEqMine(owners); }
+function hzEqRelevant(targetDoc, owners) { if (hzEqMineTargets().some(function(t) { return t.doc === targetDoc; })) return true; return hzEqMine(owners); }   // Logistics: hzEqMine counts "logistics" owners
 function hzEqOwnList(o) { return Array.isArray(o) ? o : String(o || "logistics").split(/\s*,\s*/).filter(Boolean); }
 function hzEqOwnerTxt(o) { return hzEqOwnList(o).map(function(u) { return u === "logistics" ? "Logistics" : (HZ_EQ.me && u === HZ_EQ.me.unit ? "you (" + u + ")" : u); }).join(", "); }
 function hzEqIsLogRole() { return !!(HZ_EQ.me && HZ_EQ.me.roles.indexOf("logistics") !== -1); }   // 12.675: admins no longer count as Logistics here
@@ -20113,7 +20118,14 @@ function hzEqPickHtml() {
   h += '<div class="hz-eq-h">Your personal jump bag</div>' + (personal.length ? personal.map(hzEqTargetRow).join("") : '<div class="hz-eq-empty">No personal jump bag is assigned to you yet — an admin assigns it in Admin ▸ Equipment Check.</div>');
   if (myRigs.length) h += '<div class="hz-eq-h">Your ambulance' + (myRigs.length > 1 ? 's' : '') + '</div>' + myRigs.map(hzEqTargetRow).join("");
   if (vbags.length) h += '<div class="hz-eq-h">Bags in your vehicle' + (hzEqMyVehIds().length > 1 ? 's' : '') + '</div>' + vbags.map(hzEqTargetRow).join("");
-  if (!myRigs.length && !vbags.length) h += '<div class="hz-eq-note" style="opacity:.75">You are not assigned to a vehicle. An admin adds you to one in Admin ▸ Equipment Check ▸ Vehicles &amp; units.</div>';
+  if (!myRigs.length && !vbags.length && !hzEqIsLogRole()) h += '<div class="hz-eq-note" style="opacity:.75">You are not assigned to a vehicle. An admin adds you to one in Admin ▸ Equipment Check ▸ Vehicles &amp; units.</div>';
+  // 12.676 (Sam: "if I'm Logistics then equipment assigned to Logistics should show"): ambulances, bags in ambulances and unassigned bags
+  if (hzEqIsLogRole()) {
+    var logi = T.filter(function(t) { return mine.indexOf(t) === -1 && !(t.kind === "bag" && t.unit) && t.owners.indexOf("logistics") !== -1; });
+    var lr = logi.filter(function(t) { return t.kind === "rig"; }), lb = logi.filter(function(t) { return t.kind === "bag"; });
+    if (lr.length) h += '<div class="hz-eq-h">Logistics · ambulances</div>' + lr.map(hzEqTargetRow).join("");
+    if (lb.length) h += '<div class="hz-eq-h">Logistics · bags</div>' + lb.map(hzEqTargetRow).join("");
+  }
   if (hzEqIsAdmin()) h += '<div class="hz-eq-note" style="opacity:.75;margin-top:12px">Everything else — every bag and ambulance, everyone\'s restock list and expiration dates — is in Admin ▸ Equipment Check ▸ 📊 All equipment.</div>';
   if (all) {   // Logistics and admins: everything else too
     var rigs = T.filter(function(t) { return t.kind === "rig" && mine.indexOf(t) === -1; }), other = T.filter(function(t) { return t.kind === "bag" && !t.unit && mine.indexOf(t) === -1; });   // 12.671 (Sam): other members' personal bags are never listed — only the member does his own
