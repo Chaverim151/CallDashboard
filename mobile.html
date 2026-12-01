@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.222"; window.M_BUILD = BUILD;
+  var BUILD = "9.224"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -2045,6 +2045,8 @@ function hzClDispText(l) {
   if (l.status === "cancelled") return "CANCELLED" + (l.cancelReason ? " — " + l.cancelReason : "");
   if (HZ_LINDEN_DISP[d.type]) return HZ_LINDEN_DISP[d.type];
   var trs = (d.transports || []).filter(function(t) { return t && t.hospital; });
+  var _seen = {}; trs = trs.filter(function(t) { var k = String(t.rig || "").toUpperCase() + "|" + t.hospital; if (_seen[k]) return false; _seen[k] = 1; return true; });   // 12.734 (Sam): the same ambulance → hospital once
+  if (d.type === "transport" && trs.length === 1) return "TRANSPORT → " + (trs[0].rig ? trs[0].rig + " → " : "") + trs[0].hospital;
   if (d.type === "transport" && trs.length > 1) return "TRANSPORT → " + trs.map(function(t) { return (t.rig ? t.rig + " → " : "") + t.hospital; }).join("; ");
   if (d.type === "other_agency") return hzOaText(d);
   return d.type ? d.type.toUpperCase() + (d.hospital ? " → " + d.hospital : "") + (d.type === "rma" && d.rmaBy ? (d.rmaHow === "als" || d.rmaBy === "ALS" ? " (by ALS)" : " (approved by " + d.rmaBy + ")") : "") : "—";
@@ -6934,7 +6936,8 @@ function hzExportCallLogsXlsx(logs, filterLines) {
           det.response === "rig" ? "Rig" : det.response === "scene" ? "Direct to scene" : "", det.customStatus || hzAvail(l, det.status, statusName(det.status)), hzCallNo(l)]);
       });
     });
-    var hosp = (disp.transports && disp.transports.length > 1) ? disp.transports.map(function(x) { return (x.rig ? x.rig + " → " : "") + x.hospital; }).join("; ") : (disp.hospital || "");
+    var _trU = [], _trS = {}; (disp.transports || []).forEach(function(x) { var k = String(x.rig || "").toUpperCase() + "|" + x.hospital; if (x.hospital && !_trS[k]) { _trS[k] = 1; _trU.push(x); } });   // 12.734
+    var hosp = _trU.length > 1 ? _trU.map(function(x) { return (x.rig ? x.rig + " → " : "") + x.hospital; }).join("; ") : (disp.hospital || "");
     if (l.status === "cancelled") nC++; else if (disp.type === "transport") nT++; else if (disp.type === "rma") nR++; else if (disp.type === "other_agency") nO++; else if (HZ_LINDEN_DISP[disp.type]) nL++; if (l.alsActivated) nAls++;
     calls.push([dt, dt ? dt.toTimeString().slice(0, 5) : "", l.address || "", l.apt || "", zoneName(l.zone), l.zoneArea || "", natureName(l.callNature),
       l.patientAgeNum ? Number(l.patientAgeNum) || l.patientAgeNum : (l.patientAge || ""), l.patientSex || "", unitList.join(", "), rigs.join(", "),
@@ -12046,6 +12049,8 @@ function mDoAssign(unitId) {
       if (dupe) { mToast(unitId + " is already assigned elsewhere on this call", true); return "skip"; }
     }
     if (mAssignSheetMode === "rig") {
+      var _dupRig = (crews || []).some(function(c, ci) { return ci !== crewIdx && c && c.rig && String(c.rig).toUpperCase() === String(unitId).toUpperCase(); });   // 12.734 (Sam): no second row for the same ambulance
+      if (_dupRig) { mToast(unitId + " is already on this call — add the member to that ambulance's row instead", true); return "skip"; }
       var prevRig = crews[crewIdx].rig || "";   // set = diverting to an alternate vehicle
       crews[crewIdx].rig = unitId;   // one ambulance per crew — set once at crew level
       var ud = call.unitDetails || {};
@@ -20502,8 +20507,17 @@ function hzEqExpHtml() {
   var h = '<div class="hz-eq-note">Expiration dates from the checks. You are reminded ' + r.days.slice().sort(function(a, b) { return b - a; }).map(function(d) { return d === 0 ? "on the day" : d + (d === 1 ? " day" : " days") + " before"; }).join(", ") + ' something expires. To change a date, check that bag or rig again.</div>';
   if (canAll) h += '<div class="hz-eq-bar"><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? '' : ' gold') + '" onclick="HZ_EQ.allRestock=false;hzEqDraw()">Mine</button><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? ' gold' : '') + '" onclick="HZ_EQ.allRestock=true;hzEqDraw()">Everyone\'s</button></div>';
   if (!rows.length) return h + '<div class="hz-kb-empty">No expiration dates yet — they are filled in during a check.</div>';
-  rows.forEach(function(x) {
-    h += '<div class="hz-eq-item exp ' + x.st.cls + '"><div class="w"><b>' + hzEqEsc(x.e.n) + '</b><small>' + (x.t.kind === "rig" ? "🚑 " : "🎒 ") + hzEqEsc(x.t.id) + ' · ' + hzEqMdy(x.e.exp) + '</small></div><span class="st">' + x.st.txt + '</span></div>';
+  // 12.733 (Sam: "break this up by bag and vehicle"): one section per vehicle / bag (MC-902, MC-902 JUMP BAG, MC-903…),
+  // soonest date first inside each
+  var groups = {}, order = [];
+  rows.forEach(function(x) { var k = x.t.doc; if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(x); });
+  order.sort(function(a, b) { return String(groups[a][0].t.id).localeCompare(String(groups[b][0].t.id), undefined, { numeric: true }); });
+  order.forEach(function(k) {
+    var g = groups[k], t = g[0].t, bad = g.filter(function(x) { return x.st.cls !== "ok"; }).length;
+    h += '<div class="hz-eq-grp"><span>' + (t.kind === "rig" ? "🚑 " : "🎒 ") + hzEqEsc(t.id) + '</span><small>' + g.length + (g.length === 1 ? " item" : " items") + (bad ? ' · <i>' + bad + ' need attention</i>' : '') + '</small></div>';
+    g.forEach(function(x) {
+      h += '<div class="hz-eq-item exp ' + x.st.cls + '"><div class="w"><b>' + hzEqEsc(x.e.n) + '</b><small>' + hzEqMdy(x.e.exp) + '</small></div><span class="st">' + x.st.txt + '</span></div>';
+    });
   });
   return h;
 }
@@ -20520,6 +20534,10 @@ function hzEqCss() {
     + P + ".hz-eq-wrap{max-width:900px;margin:0 auto}"
     + P + ".hz-eq-note{font-size:.86rem;line-height:1.45;opacity:.9;margin:0 2px 10px;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2}"
     + P + ".hz-eq-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}"
+    + P + ".hz-eq-grp{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:16px 2px 6px;padding-bottom:4px;border-bottom:1px solid rgba(212,160,23,.4)}"
+    + P + ".hz-eq-grp span{font-family:Oswald,sans-serif;font-size:1.05rem;font-weight:700;letter-spacing:.03em;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}"
+    + P + ".hz-eq-grp small{font-size:.78rem;opacity:.85;color:#f2f2f2 !important;-webkit-text-fill-color:#f2f2f2 !important}"
+    + P + ".hz-eq-grp small i{font-style:normal;color:#ff6b6b !important;-webkit-text-fill-color:#ff6b6b !important;font-weight:700}"
     + P + ".hz-eq-tabs button{background:#000;color:#d4a017;-webkit-text-fill-color:#d4a017;border:2px solid #d4a017;border-radius:999px;padding:8px 14px;font-weight:700;cursor:pointer;font-family:inherit;font-size:.86rem}"
     + P + ".hz-eq-tabs button.on{background:#d4a017;color:#000;-webkit-text-fill-color:#000}"
     + P + ".hz-eq-tabs .n{display:inline-block;min-width:18px;border-radius:9px;background:#c62828;color:#fff;-webkit-text-fill-color:#fff;font-size:.72rem;padding:0 5px;margin-left:4px}"
