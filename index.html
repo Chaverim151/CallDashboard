@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.735">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.736">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -2806,7 +2806,7 @@ html[data-theme="basic"] .hz-tka-sel{color:#8a680f !important}</style>
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.735</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.736</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -21984,7 +21984,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.735";
+var DESKTOP_VERSION = "12.736";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -37798,8 +37798,19 @@ function hzEqAdminOpen() {
     HZ_EQA.days = (Array.isArray(r.days) && r.days.length ? r.days : [30, 7, 0]).map(Number);
     HZ_EQA.every = r.every == null ? 7 : Number(r.every) || 0;
     HZ_EQA.dirty = false;
-    hzEqAdminDraw();
-  });
+    return hzEqAdminAutoAttach();
+  }).then(function() { hzEqAdminDraw(); });
+}
+// 12.736 (Sam: "by definition MC-00's bag should be attached to MC-00"): a bag whose name starts with a member's unit number
+// (e.g. "MC-00 Jump Bag") and that isn't anyone's yet and isn't in a vehicle becomes that member's personal bag
+function hzEqAdminAutoAttach() {
+  var units = {}; HZ_EQA.users.forEach(function(u) { units[String(u.unit).toUpperCase()] = u.unit; });
+  var unitOf = function(b) { var m = String(b.id).toUpperCase().match(/^([A-Z]+-?\d+)\b/); return m ? units[m[1]] : ""; };
+  var todo = HZ_EQA.veh.filter(function(b) { return b.kind === "bag" && !b.unit && !b.assignedTo && unitOf(b); });
+  if (!todo.length) return Promise.resolve();
+  var bt = db.batch();
+  todo.forEach(function(b) { b.unit = unitOf(b); bt.set(db.collection("vehicles").doc(b.doc), { unit: b.unit }, { merge: true }); });
+  return bt.commit().then(function() { hzEqAdminToast("🎒 " + todo.map(function(b) { return b.id + " → " + b.unit; }).join(", ")); }).catch(function(e) { console.warn("auto-attach", e.message); });
 }
 function hzEqAdminLoadVeh() {
   return db.collection("vehicles").get().then(function(snap) {
@@ -37892,7 +37903,7 @@ function hzEqAdminPersonalHtml() {
   var bags = HZ_EQA.veh.filter(function(v) { return v.kind === "bag"; }), free = bags.filter(function(b) { return !b.unit && !b.assignedTo; });
   var q = HZ_EQA.q.toLowerCase();
   var users = HZ_EQA.users.filter(function(u) { return !q || (u.unit + " " + u.name).toLowerCase().indexOf(q) !== -1; });
-  var h = '<div class="hz-eqa-card"><div class="hz-eqa-h">👤 Personal jump bags</div><div class="hz-eqa-note">Give each member his own jump bag. <b>Where it takes effect:</b> the member sees it at the top of Equipment Check as "Your personal jump bag", and anything missing from it goes on <b>his</b> restock list (each member restocks his own bag). Expiration reminders for it go to him. Taking a bag away from a member moves its restocking to the vehicle it is in, or to Logistics.</div>'
+  var h = '<div class="hz-eqa-card"><div class="hz-eqa-h">👤 Personal jump bags</div><div class="hz-eqa-note">Give each member his own jump bag. <b>Where it takes effect:</b> the member sees it at the top of Equipment Check as "Your personal jump bag", and anything missing from it goes on <b>his</b> restock list (each member restocks his own bag). Expiration reminders for it go to him. A bag named after a member\'s unit (e.g. MC-00 Jump Bag) is his automatically. Taking a bag away from a member deletes it.</div>'
     + '<div class="hz-eqa-row"><input class="hz-eqa-search" placeholder="🔍 Find a member — unit or name" value="' + hzEqEsc(HZ_EQA.q) + '" oninput="HZ_EQA.q=this.value;hzEqAdminDrawKeep(this)"></div>';
   h += users.map(function(u) {
     var mine = bags.filter(function(b) { return b.unit === u.unit; });
@@ -37912,10 +37923,19 @@ function hzEqAdminNewPersonal(unit) {
   hzEqAdminSave1(hzEqAdminBagId(name), { id: name, type: "jumpbag", unit: unit, assignedTo: null }, "🎒 " + name + " given to " + unit);
 }
 function hzEqAdminGive(doc, unit) { var b = HZ_EQA.veh.filter(function(v) { return v.doc === doc; })[0]; hzEqAdminSave1(doc, { unit: unit }, "🎒 " + (b ? b.id : "Bag") + " given to " + unit); }
+// 12.736 (Sam: "if I unassign MC-00's bag it should delete the bag"): a personal bag belongs to its member — taking it away
+// deletes it, with its open restock items and expiration dates
 function hzEqAdminUnpersonal(doc) {
   var b = HZ_EQA.veh.filter(function(v) { return v.doc === doc; })[0]; if (!b) return;
-  hzEqDlg("Take the bag away?", '<div class="hz-eq-note"><b>' + hzEqEsc(b.id) + '</b> will no longer be ' + hzEqEsc(b.unit) + '\'s personal bag. Its restocking moves to ' + (b.assignedTo ? 'the units on ' + hzEqEsc(b.assignedTo) : 'Logistics') + '. The bag itself is kept.</div>',
-    [["Cancel", "hzEqDlgClose()", ""], ["Take it away", "hzEqDlgClose();hzEqAdminSave1('" + hzEqEsc(doc) + "',{unit:''},'Bag taken away from " + hzEqEsc(b.unit) + "')", "red"]]);
+  hzEqDlg("Delete " + hzEqEsc(b.id) + "?", '<div class="hz-eq-note">A personal jump bag belongs to its member, so taking it away from ' + hzEqEsc(b.unit) + ' <b>deletes the bag</b>, together with its open restock items and expiration dates. Its past checks stay in the records. This can\'t be undone.</div>',
+    [["Cancel", "hzEqDlgClose()", ""], ["Delete the bag", "hzEqDlgClose();hzEqAdminDelPersonal('" + hzEqEsc(doc) + "')", "red"]]);
+}
+function hzEqAdminDelPersonal(doc) {
+  var b = HZ_EQA.veh.filter(function(v) { return v.doc === doc; })[0] || { id: doc, unit: "" };
+  var clean = function(col) { return db.collection(col).where("target", "==", doc).get().then(function(q) { var bt = db.batch(), n = 0; q.forEach(function(d) { bt.delete(d.ref); n++; }); return n ? bt.commit() : null; }).catch(function(e) { console.warn(col, e.message); }); };
+  db.collection("vehicles").doc(doc).delete().then(function() { return Promise.all([clean("equipRestock"), clean("equipExpiry")]); })
+    .then(function() { return hzEqAdminLoadVeh(); }).then(function() { hzEqAdminDraw(); hzEqAdminToast("🗑 " + b.id + " deleted"); })
+    .catch(function(e) { hzEqAdminToast("Error: " + e.message, true); });
 }
 // ── 🚑 Vehicles & their units (several units per vehicle) ──
 function hzEqAdminVehHtml() {
