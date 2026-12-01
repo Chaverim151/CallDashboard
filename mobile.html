@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.234"; window.M_BUILD = BUILD;
+  var BUILD = "9.235"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -21354,7 +21354,20 @@ function hzDsReqBtn(s) {   // 12.629 (Sam): open shifts can be requested from th
 function hzDsDropBtn(s) {
   var me = HZ_DS.me || {}; if (!me.uid || s.uid !== me.uid || s.start <= Date.now()) return "";
   var r = HZ_DS.myReqs.filter(function(x) { return x.status === "pending" && x.kind === "drop" && x.shiftId === s.id; })[0];
-  return (r ? '<span class="hz-ds-pill">Cancel requested' + (r.full ? '' : ' ' + hzDsHm(r.start) + '–' + hzDsHm(r.end)) + '</span>' : '<button class="hz-kb-btn hz-ds-drop" onclick="hzDsDropForm(\'' + s.id + '\')">↩️ Request shift change</button>') + hzDsCoverBtn(s);
+  // 12.748 (Sam: "turn it into one button on the schedule card — Modify shift — which shows a modal: Drop shift, Select coverage, Trade shifts; same approval process")
+  var pill = hzDsCoverBtn(s);
+  if (r) return '<span class="hz-ds-pill">Drop requested' + (r.full ? '' : ' ' + hzDsHm(r.start) + '–' + hzDsHm(r.end)) + '</span>';
+  if (pill) return pill;
+  return '<button class="hz-kb-btn hz-ds-drop" onclick="hzDsModify(\'' + s.id + '\')">✏️ Modify shift</button>';
+}
+function hzDsModify(id) {
+  var s = hzDsFind(id); if (!s) return;
+  var opt = function(fn, icon, title, sub) { return '<button class="hz-ds-modopt" onclick="hzDsDlgClose();' + fn + '(\'' + id + '\')"><span class="i">' + icon + '</span><span class="t"><b>' + title + '</b><small>' + sub + '</small></span><span class="c">›</span></button>'; };
+  hzDsDlg("✏️ Modify shift", '<div class="hz-ds-note">' + hzDsDayLabel(hzDsYmd(s.start)) + ' · your shift ' + hzDsRange(s) + ' (' + hzDsLen(s) + ')</div>'
+    + opt("hzDsDropForm", "↩️", "Drop shift", "Give up all or part of it — it becomes an open shift once a coordinator approves.")
+    + opt("hzDsCoverForm", "🤝", "Select coverage", "Ask a specific dispatcher to cover all or part of it — they accept, then a coordinator approves.")
+    + opt("hzDsTradeForm", "🔁", "Trade shifts", "Swap it for one of another dispatcher's shifts — they accept, then a coordinator approves.")
+    + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Close</button></div>');
 }
 // 12.746: 🤝 ask a specific dispatcher to cover (all of it or part) — they accept, then a coordinator / admin approves
 function hzDsCoverBtn(s) {
@@ -21362,7 +21375,7 @@ function hzDsCoverBtn(s) {
   if (c) return '<span class="hz-ds-pill">🤝 ' + hzDsEsc(c.coverUnit || c.coverName || "") + (c.status === "awaiting" ? ' · waiting for them' : ' · waiting for approval') + '</span>';
   var t = HZ_DS.myReqs.filter(function(x) { return (x.status === "awaiting" || x.status === "pending") && x.kind === "trade" && x.shiftId === s.id; })[0];
   if (t) return '<span class="hz-ds-pill">🔁 Trade with ' + hzDsEsc(t.coverUnit || "") + (t.status === "awaiting" ? ' · waiting for them' : ' · waiting for approval') + '</span>';
-  return '<button class="hz-kb-btn hz-ds-cover" onclick="hzDsCoverForm(\'' + s.id + '\')">🤝 Ask someone to cover</button><button class="hz-kb-btn hz-ds-cover" onclick="hzDsTradeForm(\'' + s.id + '\')">🔁 Trade</button>';
+  return "";   // 12.748: the buttons moved into ✏️ Modify shift
 }
 // 12.747 (Sam: "add functionality for dispatchers to trade shifts — same thing, both sides accept and then admin approves"):
 // pick a dispatcher and one of their upcoming shifts; they accept; a coordinator / admin approves; the two shifts swap owners
@@ -21411,7 +21424,7 @@ function hzDsCoverForm(id) {
     + '<div class="hz-kb-note" id="ds-q-warn">The time you need covered, inside your shift (' + hzDsRange(s) + ').</div></div>'
     + '<label class="hz-kb-l">Note (optional — they and the coordinator see it)<input id="ds-q-note" maxlength="300"></label>'
     + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Close</button><button class="hz-kb-btn go" id="ds-q-send" onclick="hzDsReqSend(\'' + id + '\')">Send to them</button></div>';
-  hzDsDlg("🤝 Ask someone to cover", h);
+  hzDsDlg("🤝 Select coverage", h);
 }
 function hzDsCoverAnswer(rid, yes) {   // the covering dispatcher: accept (→ coordinator) or decline
   var r = (HZ_DS.coverReqs || []).filter(function(x) { return x.id === rid; })[0], me = HZ_DS.me || {}; if (!r) return;
@@ -21448,7 +21461,7 @@ function hzDsDropForm(id) {
     + '<div class="hz-kb-note" id="ds-q-warn">The time you cannot make, inside your shift (' + hzDsRange(s) + ').</div></div>'
     + '<label class="hz-kb-l">Reason / note to the coordinator (optional)<input id="ds-q-note" maxlength="300"></label>'
     + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Close</button><button class="hz-kb-btn go" id="ds-q-send" onclick="hzDsReqSend(\'' + id + '\')">Send request</button></div>';
-  hzDsDlg("↩️ Request shift change", h);
+  hzDsDlg("↩️ Drop shift", h);
 }
 function hzDsWeek(d) { HZ_DS.week = d === 0 ? 0 : Math.max(0, HZ_DS.week + d); hzDsLoad(); }   // 12.644: no going back before this week
 function hzDsReqHtml() {
@@ -21459,7 +21472,7 @@ function hzDsReqHtml() {
   return asks + list.map(function(r) {
     var stTxt = r.kind === "cover" || r.kind === "trade" ? (r.status === "awaiting" ? "⏳ Waiting for " + hzDsEsc(r.coverUnit || "them") + " to accept" : r.status === "pending" ? "⏳ " + hzDsEsc(r.coverUnit || "They") + " accepted · waiting for approval" : r.status === "declined" ? "❌ " + hzDsEsc(r.coverUnit || "They") + " declined" : (st[r.status] || r.status)) : (st[r.status] || r.status);
     return '<div class="hz-ds-rq"><div class="h"><b>' + hzDsEsc((r.unit || "") + " " + (r.name || "")) + '</b><span>' + stTxt + '</span></div>'
-      + '<div class="hz-ds-kind">' + (r.kind === "trade" ? "🔁 Trade with " + cw(r) + '</div><div>' + hzDsEsc(r.unit || "") + ' gives: ' + hzDsWhen(r.start, r.end) + '</div><div>' + hzDsEsc(r.coverUnit || "") + ' gives: ' + hzDsWhen(r.theirStart, r.theirEnd) : r.kind === "cover" ? "🤝 Asks " + cw(r) + " to cover their shift" : r.kind === "drop" ? "↩️ Asks to cancel their shift" : "🙋 Asks for an open shift") + '</div>'   // 12.641 / 12.746
+      + '<div class="hz-ds-kind">' + (r.kind === "trade" ? "🔁 Trade with " + cw(r) + '</div><div>' + hzDsEsc(r.unit || "") + ' gives: ' + hzDsWhen(r.start, r.end) + '</div><div>' + hzDsEsc(r.coverUnit || "") + ' gives: ' + hzDsWhen(r.theirStart, r.theirEnd) : r.kind === "cover" ? "🤝 Asks " + cw(r) + " to cover their shift" : r.kind === "drop" ? "↩️ Asks to drop their shift" : "🙋 Asks for an open shift") + '</div>'   // 12.641 / 12.746
       + (r.kind === "trade" ? '' : '<div>' + hzDsDayLabel(hzDsYmd(r.start)) + ' · ' + hzDsHm(r.start) + '–' + hzDsHm(r.end) + (r.full ? ' (the whole shift)' : ' (part of the shift)') + '</div>')
       + (r.note ? '<div class="nt">“' + hzDsEsc(r.note) + '”</div>' : '') + (r.decisionNote ? '<div class="nt">Coordinator: “' + hzDsEsc(r.decisionNote) + '”' + (r.decidedBy ? ' — ' + hzDsEsc(r.decidedBy) : '') + '</div>' : '')
       + (HZ_DS.coord && r.status === "pending" ? '<div class="hz-kb-bar" style="margin:8px 0 0"><button class="hz-kb-btn go" onclick="hzDsDecideForm(\'' + r.id + '\')">Approve / deny…</button></div>' : '')
@@ -22160,6 +22173,9 @@ function hzDsCss() {
     + P + ".hz-ds-kind{font-weight:700;color:#d4a017;-webkit-text-fill-color:#d4a017;margin:2px 0}"
     + P + ".hz-ds-drop{white-space:nowrap}"
     + P + ".hz-ds-cover{white-space:nowrap}" + P + ".hz-ds-row:has(.hz-ds-cover){flex-wrap:wrap}" + P + ".hz-ds-row:has(.hz-ds-cover) .a{flex-basis:100%;justify-content:flex-end;flex-wrap:wrap}"
+    + P + ".hz-ds-modopt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#000;border:1.5px solid #d4a017;border-radius:12px;padding:12px 14px;margin:0 0 8px;cursor:pointer;font-family:inherit;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2}"
+    + P + ".hz-ds-modopt:hover{background:rgba(212,160,23,.12)}" + P + ".hz-ds-modopt .i{font-size:1.5rem;line-height:1}" + P + ".hz-ds-modopt .t{flex:1;display:flex;flex-direction:column;gap:2px}"
+    + P + ".hz-ds-modopt b{color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1rem}" + P + ".hz-ds-modopt small{font-size:.8rem;opacity:.85;line-height:1.35}" + P + ".hz-ds-modopt .c{color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1.6rem;line-height:1}"
     + P + ".hz-ds-tpick{display:flex;flex-direction:column;gap:6px;max-height:34vh;overflow:auto;margin:0 0 10px}" + P + ".hz-ds-tpick button{text-align:left;background:#000;color:#d4a017;-webkit-text-fill-color:#d4a017;border:1.5px solid #d4a017;border-radius:10px;padding:10px 12px;font-weight:700;font-family:inherit;cursor:pointer}" + P + ".hz-ds-tpick button.on{background:#d4a017;color:#000;-webkit-text-fill-color:#000}" + P + ".hz-ds-tpick small{opacity:.75;font-weight:400}"
     + P + ".hz-ds-ask{border-color:#d4a017 !important;box-shadow:0 0 0 1px #d4a017 inset}"
     + P + ".hz-ds-yes{background:#34c759 !important;color:#000 !important;-webkit-text-fill-color:#000 !important;border:0 !important;border-radius:10px;padding:9px 16px;font-weight:800;cursor:pointer;font-family:inherit}"
