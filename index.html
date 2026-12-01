@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.731">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.732">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -2806,7 +2806,7 @@ html[data-theme="basic"] .hz-tka-sel{color:#8a680f !important}</style>
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.731</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.732</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -5595,6 +5595,45 @@ function hzAccViaGroup(k, role) {   // the group that grants this role, if any
   for (var i = 0; i < ts.length; i++) if (String(ts[i]).indexOf("group:") === 0) { var g = HZ_ACC.groups[ts[i].slice(6)]; if (g && (g.roles || []).indexOf(role) !== -1) return g.name; }
   return "";
 }
+// 12.732 (Sam: "tile grids and folders is heavily inaccurate — responders can't see the New Call button"): some tiles also
+// need a permission (HZ_TILE_PERMS — New Call needs "Post new calls", Education and Equipment Check theirs). The real home
+// screen hides those tiles once that permission is saved without the role (hzTilePermOk); the preview, list and grid ignored it.
+function hzAccPermOk(k, role) {
+  if (role === "admin" || typeof HZ_TILE_PERMS === "undefined") return true;
+  var ps = HZ_TILE_PERMS[k]; if (!ps) return true;
+  if (!ps.some(function(p) { return Array.isArray(HZ_ACC.perms[p]); })) return true;
+  return ps.some(function(p) { return hzAccExpand(hzAccTokens(p)).indexOf(role) !== -1; });
+}
+function hzAccPermWhy(k) {
+  var ps = (typeof HZ_TILE_PERMS !== "undefined" && HZ_TILE_PERMS[k]) || [];
+  return ps.map(function(p) { var d = (typeof HZ_PERMS !== "undefined" ? HZ_PERMS : []).filter(function(x) { return x.k === p; })[0]; return "“" + ((d && d.l) || p) + "”"; }).join(" or ");
+}
+// Tiles switched on by their own rule: does this role ever get it? (New Call = has "Post new calls", default roles included)
+function hzAccOwnGets(k, role) {
+  if (role === "admin") return true;
+  if (k === "reports") return false;
+  if (k === "newcall") return hzAccExpand(hzAccTokens("calls.create")).indexOf(role) !== -1;
+  if (typeof HZ_TILE_NEVER !== "undefined" && (HZ_TILE_NEVER[k] || []).indexOf(role) !== -1) return false;
+  return true;
+}
+function hzAccPermCell(k, role, v) {
+  if (k === "newcall" && !hzAccOwnGets(k, role)) return '<div class="hz-acc-note" style="color:#ff9090;margin-top:3px">🔒 Hidden — needs ' + hzAccEsc(hzAccPermWhy(k)) + '. Pick a place to give it.</div>';
+  return !hzAccPermOk(k, role) ? '<div class="hz-acc-note" style="color:#ff9090;margin-top:3px">🔒 Hidden — needs ' + hzAccEsc(hzAccPermWhy(k)) + '. Pick a place to give it.</div>' : "";
+}
+// 12.732 (Sam: "each tile should show a dropdown: A) visible / not visible and where, B) read only / edit contents"):
+// for a tile that also needs a permission, choosing a place for a role that lacks it asks, then ticks that permission too
+function hzAccTileP(k, role, val) {
+  if (val === "off" || (hzAccPermOk(k, role) && (k !== "newcall" || hzAccOwnGets(k, role)))) return hzAccTile(k, role, val);
+  var pk = (HZ_TILE_PERMS[k] || [])[0]; if (!pk) return hzAccTile(k, role, val);
+  hzDialog({ kind: "confirm", msg: hzAccLabel(role) + " will get " + hzAccPermWhy(k) + " so the " + hzAccTileName(k) + " tile shows for them. OK?", okText: "Yes, give it" }).then(function(ok) {
+    if (!ok) { hzAccRender(); return; }
+    var ts = hzAccTokens(pk).slice(); if (ts.indexOf(role) === -1) ts.push(role); HZ_ACC.perms[pk] = ts; HZ_ACC.dirty.perms[pk] = 1;
+    hzAccTile(k, role, val);
+  });
+}
+window.hzAccTileP = hzAccTileP;
+// B for tiles with nothing to edit inside: shown greyed so every tile has both choices
+function hzAccLvNone() { return '<select class="hz-acc-sel lv lv-view" disabled title="Nothing to edit inside this tile"><option>👁 View only</option></select>'; }
 function hzAccTileVis(k, role) {
   if (Array.isArray(HZ_ACC.tileVis[k])) return HZ_ACC.tileVis[k].map(function(r) { return String(r).toLowerCase(); }).indexOf(role) !== -1;
   return typeof hzTileDefault === "function" ? hzTileDefault(k, role) : true;
@@ -5791,16 +5830,17 @@ function hzAccTilesHtml() {
       (lv ? hzAccVE(k, lv) : '');
     var out = '<tr' + (sub ? ' class="hz-acc-subrow"' : '') + '><td class="hz-acc-l">' + lab + '</td>' + roles.map(function(r) {
       if (never.indexOf(r) !== -1) return '<td class="hz-acc-c"><span class="hz-acc-never" title="Someone who is only a Dispatcher never gets this tile">🚫 Never on its own</span></td>';
-      var vis = (own && !grp) || isGrp ? true : hzAccTileVis(k, r), v = !vis ? "off" : hzAccPlace(k, r), ch = HZ_ACC.dirty.fmt[r + "|" + k] || HZ_ACC.dirty.vis[k];
+      var vis = (own && !grp) || isGrp ? (!own || hzAccOwnGets(k, r)) : (hzAccTileVis(k, r) && hzAccPermOk(k, r)), v = !vis ? "off" : hzAccPlace(k, r), ch = HZ_ACC.dirty.fmt[r + "|" + k] || HZ_ACC.dirty.vis[k];
+      if (v === "off" && !opts.some(function(o) { return o[0] === "off"; })) opts = opts.concat([["off", "🚫 Hidden"]]);   // 12.732: a rule-based tile this role never gets
       var cls = v === "off" ? "off" : (v === "home" ? "tile" : "group");
-      var cell = '<select class="hz-acc-sel v-' + cls + (ch ? ' chg' : '') + '" onchange="hzAccTile(\'' + k + '\',\'' + r + '\',this.value)" aria-label="' + hzAccEsc(hzAccNameOf(k) + " — " + hzAccLabel(r) + " — place") + '">' +
-        opts.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + hzAccEsc(o[1]) + '</option>'; }).join("") + '</select>';
+      var cell = '<select class="hz-acc-sel v-' + cls + (ch ? ' chg' : '') + '" onchange="hzAccTileP(\'' + k + '\',\'' + r + '\',this.value)" aria-label="' + hzAccEsc(hzAccNameOf(k) + " — " + hzAccLabel(r) + " — place") + '">' +
+        opts.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + hzAccEsc(o[1]) + '</option>'; }).join("") + '</select>' + hzAccPermCell(k, r, v);
       if (lv && v !== "off") {
         var L = hzAccLevel(k, r), lch = lv.some(function(p) { return HZ_ACC.dirty.perms[p]; });
         cell += '<select class="hz-acc-sel lv lv-' + L + (lch ? ' chg' : '') + '"' + (r === "admin" ? ' disabled' : '') + ' onchange="hzAccSetLevel(\'' + k + '\',\'' + r + '\',this.value)" aria-label="' + hzAccEsc(hzAccTileName(k) + " — " + hzAccLabel(r) + " — access") + '">' +
           (L === "mixed" ? '<option value="mixed" selected>◐ Some editing</option>' : '') +
           '<option value="view"' + (L === "view" ? ' selected' : '') + '>👁 View only</option><option value="change"' + (L === "change" ? ' selected' : '') + '>✏️ Can edit</option></select>';
-      }
+      } else if (!lv && !isGrp && v !== "off") cell += hzAccLvNone();
       return '<td class="hz-acc-c">' + cell + '</td>';
     }).join("") + '</tr>';
     if (subs.length && HZ_ACC.openSubs[k]) out += subs.map(function(x) { return rowHtml(x.k, x); }).join("");
@@ -5913,6 +5953,7 @@ function hzAccRoleHtml() {
     var own = typeof HZ_TILE_OWN_RULE !== "undefined" && HZ_TILE_OWN_RULE[t.k], grp = hzAccGroupOf(t.k);
     if (own && !grp) return '<div class="hz-acc-li">ℹ️ ' + hzAccEsc(hzAccTileName(t.k)) + ' — ' + hzAccEsc(own) + '</div>';
     if (!hzAccTileVis(t.k, col)) return '<div class="hz-acc-li no">🚫 ' + hzAccEsc(hzAccTileName(t.k)) + '</div>';
+    if (!hzAccPermOk(t.k, col)) return '<div class="hz-acc-li no">🔒 ' + hzAccEsc(hzAccTileName(t.k)) + ' <span class="hz-acc-note">(placed, but needs ' + hzAccEsc(hzAccPermWhy(t.k)) + ')</span></div>';
     var pl = hzAccPlace(t.k, col), L = hzAccLevel(t.k, r === "admin" ? "admin" : col);
     return '<div class="hz-acc-li yes">' + (pl !== "home" ? '📁 ' + hzAccEsc(hzAccTileName(t.k)) + ' <span class="hz-acc-note">(' + hzAccEsc(hzAccPlaceName(pl).replace(/^\S+\s/, "")) + ')</span>' : '🏠 ' + hzAccEsc(hzAccTileName(t.k))) + (L ? ' <span class="hz-acc-note">' + (L === "change" ? "✏️ change" : L === "view" ? "👁 view only" : "◐ partly") + '</span>' : '') + '</div>';
   }).join("");
@@ -5946,10 +5987,11 @@ function hzAccPhoneHtml(r, col, small) {   // 12.572: any tile / screen / folder
   var put = function(node, m) { var pl = hzAccNodePlace(node, vcol); meta[node] = m; (boxes[pl] = boxes[pl] || []).push(node); };
   (typeof HZ_TILES !== "undefined" ? HZ_TILES : []).forEach(function(t) {
     var k = t.k, own = hzAccIsOwnRule(k), isG = !!groups[k];
-    if (!own && !isG && !hzAccTileVis(k, vcol)) return;
+    if (!own && !isG && (!hzAccTileVis(k, vcol) || !hzAccPermOk(k, vcol))) return;
+    if (own && (!hzAccOwnGets(k, vcol) || !hzAccPermOk(k, vcol))) return;   // 12.732: New Call only for roles that can post calls, Reports admins only
     put(k, { i: hzAccIcon(k), n: hzAccTileName(k), b: badge(k), rule: own, sub: own ? HZ_TILE_OWN_RULE[k] : "", p: !own && !isG && hzAccNodePlace(k, vcol) !== hzAccDefPlace(k), grp: isG });
   });
-  hzAccSubs().forEach(function(x) { if (!hzAccTileVis(x.k, vcol)) return; var moved = hzAccNodePlace(x.k, vcol) !== hzAccDefPlace(x.k); put(x.k, { i: x.i, n: x.l, sub: moved ? "from " + hzAccTileName(x.parent) : "", p: moved }); });
+  hzAccSubs().forEach(function(x) { if (!hzAccTileVis(x.k, vcol) || !hzAccPermOk(x.k, vcol)) return; var moved = hzAccNodePlace(x.k, vcol) !== hzAccDefPlace(x.k); put(x.k, { i: x.i, n: x.l, sub: moved ? "from " + hzAccTileName(x.parent) : "", p: moved }); });
   Object.keys(HZ_ACC.folders).forEach(function(f) { var F = HZ_ACC.folders[f]; put("fld:" + f, { i: F.icon || "📁", n: F.name, sub: F.sub || "", grp: true }); });
   var memo = {};
   var shows = function(node, depth) {   // group tiles and folders show only when something inside does
@@ -6070,8 +6112,8 @@ function hzAccMemberTilesHtml(m, isAdm) {
   var ut = HZ_ACC.userTiles[m.uid] || {}, tl = typeof hzTitleList === "function" ? hzTitleList() : [];
   var cols = isAdm ? ["admin"] : m.roles.map(function(r) { return tl.indexOf(r) !== -1 ? "responder" : r; });
   var roleView = function(k) {   // what their roles give them today
-    var vis = cols.some(function(c) { return hzAccTileVis(k, c); }); if (!vis) return "🚫 Hidden";
-    var pls = cols.filter(function(c) { return hzAccTileVis(k, c); }).map(function(c) { return hzAccPlace(k, c); });
+    var vis = cols.some(function(c) { return hzAccTileVis(k, c) && hzAccPermOk(k, c); }); if (!vis) return "🚫 Hidden";
+    var pls = cols.filter(function(c) { return hzAccTileVis(k, c) && hzAccPermOk(k, c); }).map(function(c) { return hzAccPlace(k, c); });
     var pl = pls.indexOf("home") !== -1 ? "home" : pls[0]; return hzAccPlaceName(pl).replace(/^🏠 Own home tile$/, "🏠 Home");
   };
   var tiles = (typeof HZ_TILES !== "undefined" ? HZ_TILES : []).filter(function(t) { return !hzAccIsOwnRule(t.k) && !(typeof HZ_TILE_GROUPS !== "undefined" && HZ_TILE_GROUPS[t.k]); }).map(function(t) { return { k: t.k, n: hzAccTileName(t.k) }; })
@@ -6192,16 +6234,17 @@ function hzAccByRoleHtml() {
     var cells;
     if (never.indexOf(r) !== -1) cells = '<span class="hz-acc-never">🚫 Never for someone who is only ' + hzAccEsc(hzAccLabel(r)) + '</span>';
     else {
-      var vis = own && !grp || isGrp ? true : hzAccTileVis(k, r), v = !vis ? "off" : hzAccPlace(k, r), ch = HZ_ACC.dirty.fmt[r + "|" + k] || HZ_ACC.dirty.vis[k];
+      var vis = own && !grp || isGrp ? (!own || hzAccOwnGets(k, r)) : (hzAccTileVis(k, r) && hzAccPermOk(k, r)), v = !vis ? "off" : hzAccPlace(k, r), ch = HZ_ACC.dirty.fmt[r + "|" + k] || HZ_ACC.dirty.vis[k];
       var opts = hzAccPlaceOpts(k, (!!own && !grp) || isGrp);
-      cells = '<select class="hz-acc-sel v-' + (v === "off" ? "off" : v === "home" ? "tile" : "group") + (ch ? ' chg' : '') + '" onchange="hzAccTile(\'' + k + '\',\'' + r + '\',this.value)" aria-label="' + hzAccEsc(hzAccNameOf(k) + " — where") + '">' +
-        opts.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + hzAccEsc(o[1]) + '</option>'; }).join("") + '</select>';
+      if (v === "off" && !opts.some(function(o) { return o[0] === "off"; })) opts = opts.concat([["off", "🚫 Hidden"]]);
+      cells = '<select class="hz-acc-sel v-' + (v === "off" ? "off" : v === "home" ? "tile" : "group") + (ch ? ' chg' : '') + '" onchange="hzAccTileP(\'' + k + '\',\'' + r + '\',this.value)" aria-label="' + hzAccEsc(hzAccNameOf(k) + " — where") + '">' +
+        opts.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + hzAccEsc(o[1]) + '</option>'; }).join("") + '</select>' + hzAccPermCell(k, r, v);
       if (lv && v !== "off") {
         var L = hzAccLevel(k, r), lch = lv.some(function(pk) { return HZ_ACC.dirty.perms[pk]; });
         cells += '<select class="hz-acc-sel lv lv-' + L + (lch ? ' chg' : '') + '"' + (r === "admin" ? ' disabled title="Admins can always edit"' : '') + ' onchange="hzAccSetLevel(\'' + k + '\',\'' + r + '\',this.value)" aria-label="' + hzAccEsc(hzAccNameOf(k) + " — view or edit") + '">' +
           (L === "mixed" ? '<option value="mixed" selected>◐ Some editing</option>' : '') +
           '<option value="view"' + (L === "view" ? ' selected' : '') + '>👁 View only</option><option value="change"' + (L === "change" ? ' selected' : '') + '>✏️ Can edit</option></select>';
-      } else cells += '<span class="hz-acc-brgap"></span>';
+      } else cells += (!isGrp && v !== "off" ? hzAccLvNone() : '<span class="hz-acc-brgap"></span>');
     }
     var ren = sub ? '<span class="hz-acc-brgap sm"></span>' : '<button type="button" class="hz-acc-btn sm hz-acc-ren" title="Rename this tile for everyone" onclick="hzAccRename(\'' + k + '\')">✏️</button>';
     return '<div class="hz-acc-brrow"><div class="hz-acc-brname">' + name + '</div><div class="hz-acc-brcells">' + cells + ren + '</div></div>';
@@ -21936,7 +21979,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.731";
+var DESKTOP_VERSION = "12.732";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
