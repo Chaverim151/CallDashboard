@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.224"; window.M_BUILD = BUILD;
+  var BUILD = "9.225"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -5681,7 +5681,7 @@ function mHandleDeepLink() {
     if (m) history.replaceState(history.state, "", location.pathname + location.search);
     if (id) mOpenTicketDeepLink(id);
     else if (/[#&]dsched/.test(location.hash || "")) { history.replaceState(history.state, "", location.pathname + location.search); setTimeout(function() { if (typeof hzDsOpen === "function") hzDsOpen(); }, 400); }   // 12.623: a shift reminder / request push
-    else if (/[#&]equip/.test(location.hash || "")) { history.replaceState(history.state, "", location.pathname + location.search); setTimeout(function() { if (typeof hzEqOpen === "function") { hzEqOpen(); HZ_EQ.tab = "exp"; } }, 400); }   // 12.664: an expiration reminder push
+    else if (/[#&]equip/.test(location.hash || "")) { history.replaceState(history.state, "", location.pathname + location.search); setTimeout(function() { if (typeof hzEqOpen === "function") { hzEqOpen(); HZ_EQ.tab = "check"; } }, 400); }   // 12.664: an expiration reminder push
   } catch (e) {}
 }
 function mOpenTicketDeepLink(id) {
@@ -20230,7 +20230,10 @@ function hzEqDraw() {
   else {
     var myRs = HZ_EQ.restock.filter(function(r) { return hzEqRelevant(r.target, hzEqRsOwners(r)); }).length;
     var myExp = hzEqExpRows().filter(function(x) { return (x.st.cls === "bad" || x.st.cls === "soon") && hzEqRelevant(x.t.doc, x.t.owners); }).length;
-    var tabs = [["check", "Check equipment", 0], ["restock", "Restock list", myRs], ["exp", "Expiration dates", myExp]];
+    // 12.735 (Sam: "isn't the Expiration dates tab redundant?"): gone — each bag / vehicle shows its expired / expiring items
+    // on the Check equipment list, and its dates are in that check's 🧪 Medications & expiration part
+    if (HZ_EQ.tab === "exp") HZ_EQ.tab = "check";
+    var tabs = [["check", "Check equipment", myExp], ["restock", "Restock list", myRs]];
     body = '<div class="hz-eq-tabs">' + tabs.map(function(t) { return '<button class="' + (HZ_EQ.tab === t[0] ? "on" : "") + '" onclick="HZ_EQ.tab=\'' + t[0] + '\';hzEqDraw()">' + t[1] + (t[2] ? ' <span class="n">' + t[2] + '</span>' : '') + '</button>'; }).join("") + '</div>'
       + (HZ_EQ.tab === "restock" ? hzEqRestockHtml() : HZ_EQ.tab === "exp" ? hzEqExpHtml() : hzEqPickHtml());
   }
@@ -20245,11 +20248,11 @@ function hzEqTargetRow(t) {
   var l = HZ_EQ.last[t.doc] || HZ_EQ.last[t.id];
   var where = t.kind === "rig" ? "Ambulance — rig check" : (t.unit ? "Personal jump bag" + (t.assignedTo ? " · in " + hzEqEsc(t.assignedTo) : "") : (t.assignedTo ? "In " + hzEqEsc(t.assignedTo) : "Bag"));
   var open = HZ_EQ.restock.filter(function(r) { return r.target === t.doc; }).length;
-  var bad = hzEqExpRows().filter(function(x) { return x.t.doc === t.doc && x.st.cls === "bad"; }).length;
+  var er = hzEqExpRows().filter(function(x) { return x.t.doc === t.doc; }), bad = er.filter(function(x) { return x.st.cls === "bad"; }).length, soon = er.filter(function(x) { return x.st.cls === "soon"; }).length;
   return '<button class="hz-eq-target" onclick="hzEqStart(\'' + hzEqEsc(t.doc) + '\')"><span class="ic">' + (t.kind === "rig" ? "🚑" : "🎒") + '</span><span class="w"><b>' + hzEqEsc(t.id) + '</b>'
     + '<small>' + where + ' · restocked by ' + hzEqEsc(hzEqOwnerTxt(t.owners)) + '</small>'
     + '<small>' + (l ? "Last checked " + hzEqWhen(l.at) + " by " + hzEqEsc(l.unit || l.name || "") : "Not checked yet") + '</small></span>'
-    + (open ? '<span class="tag red">' + open + ' to restock</span>' : '') + (bad ? '<span class="tag red">' + bad + ' expired</span>' : '') + '<span class="go">›</span></button>';
+    + (open ? '<span class="tag red">' + open + ' to restock</span>' : '') + (bad ? '<span class="tag red">' + bad + ' expired</span>' : '') + (soon ? '<span class="tag gold">' + soon + ' expiring</span>' : '') + '<span class="go">›</span></button>';
 }
 // 12.666 (Sam: "unit should only be shown vehicles and rigs assigned to them"): a member sees only his personal jump bag, the
 // vehicles / ambulances he is on (Admin ▸ Equipment Check ▸ 🚑 Vehicles & units) and the bags in them. Logistics and admins see everything.
@@ -20552,6 +20555,7 @@ function hzEqCss() {
     + P + ".hz-eq-target .go{color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1.4rem}"
     + P + ".hz-eq-target .tag,.hz-eq-tag{font-size:.72rem;font-weight:700;border-radius:999px;padding:3px 8px;white-space:nowrap}"
     + P + ".hz-eq-target .tag.red{background:#c62828;color:#fff;-webkit-text-fill-color:#fff}"
+    + P + ".hz-eq-target .tag.gold{background:#d4a017;color:#000;-webkit-text-fill-color:#000}"
     + P + ".hz-eq-sec{border:1px solid rgba(212,160,23,.45);border-radius:12px;padding:10px;margin:0 0 12px;background:#060606}"
     + P + ".hz-eq-sech{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}"
     + P + ".hz-eq-sech b{font-family:Oswald,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1rem}"
