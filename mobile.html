@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.227"; window.M_BUILD = BUILD;
+  var BUILD = "9.228"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -20123,7 +20123,7 @@ function hzEqLoadMe() {
   return db.collection("users").doc(u.uid).get().then(function(s) {
     var d = s.exists ? s.data() : {};
     var roles = [d.role].concat(Array.isArray(d.roles) ? d.roles : []).map(function(r) { return String(r || "").toLowerCase(); });
-    HZ_EQ.me = { uid: u.uid, unit: d.unit || "", name: ((d.firstName || "") + " " + (d.lastName || "")).trim(), roles: roles };
+    HZ_EQ.me = { resp: hzEqIsRespDoc(d), uid: u.uid, unit: d.unit || "", name: ((d.firstName || "") + " " + (d.lastName || "")).trim(), roles: roles };
   }).catch(function() { HZ_EQ.me = { uid: u.uid, unit: "", name: "", roles: [] }; });
 }
 function hzEqKindOf(v, id) {
@@ -20274,7 +20274,7 @@ function hzEqPickHtml() {
   var myRigs = mine.filter(function(t) { return t.kind === "rig"; });
   var vbags = mine.filter(function(t) { return t.kind === "bag" && personal.indexOf(t) === -1; });
   var h = '<div class="hz-eq-note">Pick what you are checking. Mark every item <b>Present</b> or <b>Missing</b> — missing items go on the restock list of whoever restocks that bag or rig.</div>';
-  if (personal.length || hzEqIsResp(HZ_EQ.me && HZ_EQ.me.roles)) h += '<div class="hz-eq-h">Your personal jump bag</div>' + (personal.length ? personal.map(hzEqTargetRow).join("") : '<div class="hz-eq-empty">No personal jump bag is assigned to you yet — an admin assigns it in Admin ▸ Equipment Check.</div>');
+  if (personal.length || hzEqIsResp(HZ_EQ.me)) h += '<div class="hz-eq-h">Your personal jump bag</div>' + (personal.length ? personal.map(hzEqTargetRow).join("") : '<div class="hz-eq-empty">No personal jump bag is assigned to you yet — an admin assigns it in Admin ▸ Equipment Check.</div>');
   if (myRigs.length) h += '<div class="hz-eq-h">Your ambulance' + (myRigs.length > 1 ? 's' : '') + '</div>' + myRigs.map(hzEqTargetRow).join("");
   if (vbags.length) h += '<div class="hz-eq-h">Bags in your vehicle' + (hzEqMyVehIds().length > 1 ? 's' : '') + '</div>' + vbags.map(hzEqTargetRow).join("");
   if (!myRigs.length && !vbags.length && !hzEqIsLogRole()) h += '<div class="hz-eq-note" style="opacity:.75">You are not assigned to a vehicle. An admin adds you to one in Admin ▸ Equipment Check ▸ Vehicles &amp; units.</div>';
@@ -20619,7 +20619,7 @@ function hzEqAdminOpen() {
   el.innerHTML = '<div class="hz-eqa-note">Loading…</div>'; HZ_EQA.st = null;
   Promise.all([
     db.collection("appdata").doc("equipCheck").get().then(function(s) { HZ_EQA.cfg = s.exists ? (s.data() || {}) : {}; }).catch(function() { HZ_EQA.cfg = {}; }),
-    db.collection("users").get().then(function(snap) { var a = []; snap.forEach(function(d) { var u = d.data() || {}; if (u.unit) a.push({ unit: String(u.unit), name: ((u.firstName || "") + " " + (u.lastName || "")).trim(), roles: (Array.isArray(u.roles) ? u.roles : []).concat(u.role ? [u.role] : []).map(function(r) { return String(r).toLowerCase(); }) }); }); a.sort(function(x, y) { return x.unit.localeCompare(y.unit, undefined, { numeric: true }); }); HZ_EQA.users = a; }).catch(function() { HZ_EQA.users = []; }),
+    db.collection("users").get().then(function(snap) { var a = []; snap.forEach(function(d) { var u = d.data() || {}; if (u.unit) a.push({ resp: hzEqIsRespDoc(u), unit: String(u.unit), name: ((u.firstName || "") + " " + (u.lastName || "")).trim(), roles: (Array.isArray(u.roles) ? u.roles : []).concat(u.role ? [u.role] : []).map(function(r) { return String(r).toLowerCase(); }) }); }); a.sort(function(x, y) { return x.unit.localeCompare(y.unit, undefined, { numeric: true }); }); HZ_EQA.users = a; }).catch(function() { HZ_EQA.users = []; }),
     hzEqAdminLoadVeh()
   ]).then(function() {
     var c = HZ_EQA.cfg, r = c.remind || {};
@@ -20634,7 +20634,7 @@ function hzEqAdminOpen() {
 // 12.736 (Sam: "by definition MC-00's bag should be attached to MC-00"): a bag whose name starts with a member's unit number
 // (e.g. "MC-00 Jump Bag") and that isn't anyone's yet and isn't in a vehicle becomes that member's personal bag
 function hzEqAdminAutoAttach() {
-  var units = {}; HZ_EQA.users.forEach(function(u) { if (hzEqIsResp(u.roles)) units[String(u.unit).toUpperCase()] = u.unit; });
+  var units = {}; HZ_EQA.users.forEach(function(u) { if (hzEqIsResp(u)) units[String(u.unit).toUpperCase()] = u.unit; });
   var unitOf = function(b) { var m = String(b.id).toUpperCase().match(/^([A-Z]+-?\d+)\b/); return m ? units[m[1]] : ""; };
   var todo = HZ_EQA.veh.filter(function(b) { return b.kind === "bag" && !b.unit && !b.assignedTo && unitOf(b); });
   if (!todo.length) return Promise.resolve();
@@ -20730,11 +20730,13 @@ function hzEqAdminRestocked(id) {
 }
 // ── 👤 Personal jump bags ──
 // 12.737 (Sam: "only responders have personal bags")
-function hzEqIsResp(roles) { return (roles || []).some(function(r) { return String(r).toLowerCase() === "responder"; }); }
+// 12.738: same rule as the rest of the app — the roles ticked in Users (Responder / Captain / Chief / Backup); the old default "role" field is ignored when roles are set
+function hzEqIsRespDoc(d) { d = d || {}; var r = (Array.isArray(d.roles) && d.roles.length ? d.roles : (d.role ? [d.role] : [])).map(function(x) { return String(x).toLowerCase(); }); return r.some(function(x) { return ["responder", "captain", "chief", "backup"].indexOf(x) >= 0; }); }
+function hzEqIsResp(u) { return !!(u && u.resp); }
 function hzEqAdminPersonalHtml() {
   var bags = HZ_EQA.veh.filter(function(v) { return v.kind === "bag"; }), free = bags.filter(function(b) { return !b.unit && !b.assignedTo; });
   var q = HZ_EQA.q.toLowerCase();
-  var users = HZ_EQA.users.filter(function(u) { return hzEqIsResp(u.roles) && (!q || (u.unit + " " + u.name).toLowerCase().indexOf(q) !== -1); });
+  var users = HZ_EQA.users.filter(function(u) { return hzEqIsResp(u) && (!q || (u.unit + " " + u.name).toLowerCase().indexOf(q) !== -1); });
   var h = '<div class="hz-eqa-card"><div class="hz-eqa-h">👤 Personal jump bags</div><div class="hz-eqa-note">Give each responder his own jump bag (only responders have personal bags). <b>Where it takes effect:</b> the member sees it at the top of Equipment Check as "Your personal jump bag", and anything missing from it goes on <b>his</b> restock list (each member restocks his own bag). Expiration reminders for it go to him. A bag named after a member\'s unit (e.g. MC-00 Jump Bag) is his automatically. Taking a bag away from a member deletes it.</div>'
     + '<div class="hz-eqa-row"><input class="hz-eqa-search" placeholder="🔍 Find a member — unit or name" value="' + hzEqEsc(HZ_EQA.q) + '" oninput="HZ_EQA.q=this.value;hzEqAdminDrawKeep(this)"></div>';
   h += users.map(function(u) {
