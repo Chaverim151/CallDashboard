@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.228"; window.M_BUILD = BUILD;
+  var BUILD = "9.232"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -7365,7 +7365,23 @@ var RS_DEFAULT = [{"name":"O2 & O2 Delivery","items":[{"n":"CPAP","par":"2"},{"n
 var RS_DEFAULT_JB = [{"name":"AED","items":[{"n":"AED Unit w/Valid In-Service Indicator","par":"1"},{"n":"Pads - Connected","par":"1"},{"n":"Manual Shaving Razor","par":"1"},{"n":"PED Key","par":"1"}]},{"name":"Jump Bag","items":[{"n":"O2 Tank - Regular - Secured - w/min 1000 psi","par":"1"},{"n":"BP Cuff - Adult","par":"1"},{"n":"BP Cuff - Lg Adult","par":"1"},{"n":"Stethoscope","par":"1"},{"n":"Pulse Oximeter w/Battery Indicator","par":"1"},{"n":"Glucometer Kit -Complete","par":"1"},{"n":"NRB - Adult","par":"2"},{"n":"NRB - PED","par":"1"},{"n":"Nebulizer","par":"2"},{"n":"NC - Adult","par":"2"},{"n":"NC - PED","par":"1"},{"n":"C-PAP","par":"1"},{"n":"High Risk Kit","par":"2"},{"n":"N95","par":"3"},{"n":"Surgical Mask","par":"4"},{"n":"Gloves - Medium","par":"6 pairs"},{"n":"Gloves - Large","par":"6 pairs"},{"n":"Emesis Bag","par":"2"},{"n":"Ring Cutter","par":"1"},{"n":"Trauma Shears","par":"1"},{"n":"Penlight - Working","par":"1"},{"n":"Triangular Bandages","par":"3"},{"n":"4 x 4","par":"6"},{"n":"5 x 9","par":"2"},{"n":"Multi-Trauma","par":"1"},{"n":"Burn Sheet","par":"1"},{"n":"OB Kit","par":"1"},{"n":"Roller Gauze - 3\"","par":"2"},{"n":"Saline Flush - 10 mL","par":"2"},{"n":"Burn-Gel","par":"1"},{"n":"Quick-Clot","par":"1"},{"n":"Tourniquet","par":"1"},{"n":"Sam Splint","par":"1"},{"n":"Cold Packs","par":"2"},{"n":"Chest Seal","par":"1"},{"n":"Tic Removal Kit","par":"1"},{"n":"Hand-Held Suction","par":"1"},{"n":"OPA Kit - Complete","par":"1"},{"n":"NPA Kit - Complete","par":"1"},{"n":"BVM - Adult","par":"1"},{"n":"BVM - Child","par":"1"}]},{"name":"Jump Bag Meds","items":[{"n":"Oral Glucose","par":"2"},{"n":"Aspirin","par":"12 tablets"},{"n":"Epi Auto-Injector - Adult","par":"1"},{"n":"Epi Auto-Injector - PED","par":"1"},{"n":"Albuterol","par":"2"},{"n":"Narcan","par":"1"},{"n":"Nebulizer Saline","par":"2"}]},{"name":"Glucometer","items":[{"n":"Glucometer","par":"1"},{"n":"Lancets","par":"4"},{"n":"Alcohol Prep Pads","par":"6"},{"n":"Test Strips","par":"6"}]}];
 var rsLists = null, rsRigs = null, RS_STATE = {};
 function rsClone(x) { return JSON.parse(JSON.stringify(x)); }
+// 12.742 (Sam: "this feels redundant as this should just pull from the equipment tab") — the restock
+// request lists now come straight from Admin ▸ Equipment Check ▸ 📋 Check lists (appdata/equipCheck rigTxt / bagTxt).
+// Fleet ▸ Restock List is gone. appdata/restockList is only read for its old ERV setting.
+function rsFromEq(txt) {
+  if (typeof hzEqParse !== "function") return null;
+  return hzEqParse(txt).map(function(s) { return { name: s.name, items: (s.items || []).filter(function(i) { return i && i.n; }).map(function(i) { return { n: i.n, par: i.q || "" }; }) }; }).filter(function(s) { return s.items.length; });
+}
 function rsLoadList() {
+  if (rsLists) return Promise.resolve(rsLists);
+  return Promise.all([db.collection("appdata").doc("equipCheck").get().catch(function() { return null; }), db.collection("appdata").doc("restockList").get().catch(function() { return null; })]).then(function(r) {
+    var c = r[0] && r[0].exists ? (r[0].data() || {}) : {}, o = r[1] && r[1].exists ? (r[1].data() || {}) : {};
+    var rig = rsFromEq(c.rigTxt || (typeof HZ_EQ_RIG_TXT !== "undefined" ? HZ_EQ_RIG_TXT : "")), jb = rsFromEq(c.bagTxt || (typeof HZ_EQ_BAG_TXT !== "undefined" ? HZ_EQ_BAG_TXT : ""));
+    rsLists = { rig: rig && rig.length ? rig : rsClone(RS_DEFAULT), jumpbag: jb && jb.length ? jb : rsClone(RS_DEFAULT_JB), ervUses: o.ervUses === "rig" ? "rig" : "jumpbag" };
+    return rsLists;
+  }).catch(function() { rsLists = { rig: rsClone(RS_DEFAULT), jumpbag: rsClone(RS_DEFAULT_JB), ervUses: "jumpbag" }; return rsLists; });
+}
+function rsLoadListOld_unused() {
   if (rsLists) return Promise.resolve(rsLists);
   return db.collection("appdata").doc("restockList").get().then(function(s) {
     var d = s.exists ? s.data() : {};
@@ -20616,7 +20632,7 @@ function hzEqAdminToast(t, bad) { if (typeof showToast === "function") showToast
 function hzEqAdminOpen() {
   var el = document.getElementById("adm-equip-body"); if (!el) return;
   hzEqAdminCss(); if (typeof hzEqCss === "function") hzEqCss();   // the in-app dialog styles
-  el.innerHTML = '<div class="hz-eqa-note">Loading…</div>'; HZ_EQA.st = null;
+  el.innerHTML = '<div class="hz-eqa-note">Loading…</div>'; if (HZ_EQA.liveOn !== true) HZ_EQA.st = null; hzEqAdminLive();
   Promise.all([
     db.collection("appdata").doc("equipCheck").get().then(function(s) { HZ_EQA.cfg = s.exists ? (s.data() || {}) : {}; }).catch(function() { HZ_EQA.cfg = {}; }),
     db.collection("users").get().then(function(snap) { var a = []; snap.forEach(function(d) { var u = d.data() || {}; if (u.unit) a.push({ resp: hzEqIsRespDoc(u), unit: String(u.unit), name: ((u.firstName || "") + " " + (u.lastName || "")).trim(), roles: (Array.isArray(u.roles) ? u.roles : []).concat(u.role ? [u.role] : []).map(function(r) { return String(r).toLowerCase(); }) }); }); a.sort(function(x, y) { return x.unit.localeCompare(y.unit, undefined, { numeric: true }); }); HZ_EQA.users = a; }).catch(function() { HZ_EQA.users = []; }),
@@ -20670,9 +20686,10 @@ function hzEqAdminDraw(top) {
   var bags = HZ_EQA.veh.filter(function(v) { return v.kind === "bag"; }), vehs = HZ_EQA.veh.filter(function(v) { return v.kind !== "bag"; });
   var pc = bags.filter(function(b) { return b.unit; }).length;
   var tabs = [["all", "📊 All equipment", 0], ["personal", "👤 Personal jump bags", pc], ["veh", "🚑 Vehicles & units", vehs.length], ["vbags", "🎒 Bags in vehicles", bags.filter(function(b) { return !b.unit; }).length],
+    ["reports", "📑 Reports", 0],
     ["lists", "📋 Check lists", 0], ["exp", "🧪 Expiring items", 0], ["rem", "⏰ Reminders", 0]];
   var h = '<div class="hz-eqa-tabs">' + tabs.map(function(t) { return '<button class="' + (HZ_EQA.tab === t[0] ? "on" : "") + '" onclick="hzEqAdminTab(\'' + t[0] + '\')">' + t[1] + (t[2] ? ' <span class="n">' + t[2] + '</span>' : '') + '</button>'; }).join("") + '</div>';
-  h += HZ_EQA.tab === "all" ? hzEqAdminAllHtml() : HZ_EQA.tab === "veh" ? hzEqAdminVehHtml() : HZ_EQA.tab === "vbags" ? hzEqAdminBagsHtml() : HZ_EQA.tab === "lists" ? hzEqAdminListsHtml() : HZ_EQA.tab === "exp" ? hzEqAdminExpHtml() : HZ_EQA.tab === "rem" ? hzEqAdminRemHtml() : hzEqAdminPersonalHtml();
+  h += HZ_EQA.tab === "all" ? hzEqAdminAllHtml() : HZ_EQA.tab === "veh" ? hzEqAdminVehHtml() : HZ_EQA.tab === "vbags" ? hzEqAdminBagsHtml() : HZ_EQA.tab === "lists" ? hzEqAdminListsHtml() : HZ_EQA.tab === "exp" ? hzEqAdminExpHtml() : HZ_EQA.tab === "rem" ? hzEqAdminRemHtml() : HZ_EQA.tab === "reports" ? hzEqAdminReportsHtml() : hzEqAdminPersonalHtml();
   el.innerHTML = h + '<div id="eqa-msg" class="hz-eqa-dim" style="margin-top:8px"></div>';
   if (sc) sc.scrollTop = top ? Math.min(keep, el.getBoundingClientRect().top + sc.scrollTop - 80) : keep;
 }
@@ -20700,7 +20717,7 @@ function hzEqAdminAllHtml() {
   HZ_EQ.vehById = {}; HZ_EQA.veh.forEach(function(v) { HZ_EQ.vehById[v.id] = { kind: v.kind, units: v.units || [] }; });
   var T = HZ_EQA.veh.filter(function(v) { return v.kind !== "erv"; }).map(function(v) { var t = { doc: v.doc, id: v.id, kind: v.kind, unit: v.unit, units: v.units || [], assignedTo: v.assignedTo }; t.owners = hzEqOwners(t); return t; });
   var rsN = 0, badN = 0;
-  var rows = T.map(function(t) {
+  var rowOf = function(t) {
     var rs = st.rs.filter(function(r) { return r.target === t.doc; }), ex = st.exp.filter(function(e) { return e.target === t.doc; }).map(function(e) { return { e: e, s: hzEqStatus(e.exp) }; });
     var bad = ex.filter(function(x) { return x.s.cls === "bad"; }).length, soon = ex.filter(function(x) { return x.s.cls === "soon"; }).length, l = st.last[t.doc];
     rsN += rs.length; badN += bad;
@@ -20709,7 +20726,7 @@ function hzEqAdminAllHtml() {
       + '<div class="what"><span class="hz-eqa-dim">' + (l ? "Last checked " + hzEqWhen(l.at) + " by " + hzEqEsc(l.unit || l.name || "") + (l.missing && l.missing.length ? " · " + l.missing.length + " missing" : "") + (l.no && l.no.length ? " · " + l.no.length + " answered No" : "") : "Never checked") + '</span>'
       + (rs.length ? '<span class="hz-eqa-tag red">' + rs.length + ' to restock</span>' : '') + (bad ? '<span class="hz-eqa-tag red">' + bad + ' expired</span>' : '') + (soon ? '<span class="hz-eqa-tag gold">' + soon + ' expiring</span>' : '') + '</div>'
       + '<div class="act">' + (rs.length || ex.length ? '<button class="hz-eqa-btn sm" onclick="HZ_EQA.open[\'' + hzEqEsc(t.doc) + '\']=!HZ_EQA.open[\'' + hzEqEsc(t.doc) + '\'];hzEqAdminDraw()">' + (HZ_EQA.open[t.doc] ? "▾ Hide" : "▸ Details") + '</button>' : '')
-      + '<button class="hz-eqa-btn sm gold" onclick="hzEqOpenTarget(\'' + hzEqEsc(t.doc) + '\',\'list\')">📋 Check now</button><button class="hz-eqa-btn sm" onclick="hzEqOpenTarget(\'' + hzEqEsc(t.doc) + '\',\'exp\')">🧪 Dates</button></div></div>';
+      + '<button class="hz-eqa-btn sm gold" onclick="hzEqAdminMeds(\'' + hzEqEsc(t.doc) + '\')">💊 Meds &amp; dates</button></div></div>';   // 12.741 (Sam: "remove check now and dates should give me a table of his medication and their expiration dates")
     if (HZ_EQA.open[t.doc]) {
       h += '<div class="hz-eqa-detail">';
       if (rs.length) h += '<div class="hz-eqa-sub">To restock</div>' + rs.map(function(r) { return '<div class="hz-eqa-irow"><span class="n">' + hzEqEsc(r.n) + ' <span class="hz-eqa-dim">· ' + hzEqEsc(r.s) + (r.q ? ' · need ' + hzEqEsc(r.q) : '') + ' · since ' + hzEqWhen(r.addedAt) + (r.storageTicket ? ' · 📦 storage room asked' + (r.storageNo ? ' #' + hzEqEsc(r.storageNo) : '') : '') + '</span></span><button class="hz-eqa-btn sm" onclick="hzEqAdminRestocked(\'' + hzEqEsc(r.id) + '\')">✓ Restocked</button></div>'; }).join("");
@@ -20717,8 +20734,13 @@ function hzEqAdminAllHtml() {
       h += '</div>';
     }
     return h;
-  }).join("");
-  return '<div class="hz-eqa-card"><div class="hz-eqa-h">📊 All equipment</div><div class="hz-eqa-note">Every bag and ambulance in one place — the Equipment Check tile only shows members what is assigned to them. <b>📋 Check now</b> opens the check for that bag or ambulance; <b>🧪 Dates</b> opens its expiration dates; <b>▸ Details</b> shows what is waiting to be restocked and the dates.</div>'
+  };
+  // 12.739 (Sam: "separate the vehicles and bags assigned to vehicles from personal bags") — each vehicle's bags follow it
+  var vkey = function(t) { return t.kind === "rig" ? String(t.id) + "\u0000" : String(t.assignedTo || "\uffff") + "\u0001" + t.id; };
+  var vRows = T.filter(function(t) { return !(t.kind === "bag" && t.unit); }).sort(function(a, b) { return vkey(a).localeCompare(vkey(b), undefined, { numeric: true }); }).map(rowOf).join("");
+  var pRows = T.filter(function(t) { return t.kind === "bag" && t.unit; }).sort(function(a, b) { return String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }); }).map(rowOf).join("");
+  var rows = vRows || pRows ? '<div class="hz-eqa-grp">🚑 Vehicles &amp; bags in vehicles</div>' + (vRows || '<div class="hz-eqa-dim">None yet.</div>') + '<div class="hz-eqa-grp">👤 Personal jump bags</div>' + (pRows || '<div class="hz-eqa-dim">None yet.</div>') : "";
+  return '<div class="hz-eqa-card"><div class="hz-eqa-h">📊 All equipment ' + hzEqLiveTag() + '</div><div class="hz-eqa-note">Every bag and ambulance in one place — the Equipment Check tile only shows members what is assigned to them. <b>💊 Meds &amp; dates</b> shows a table of its medications and their expiration dates; <b>▸ Details</b> shows what is waiting to be restocked and the dates.</div>'
     + '<div class="hz-eqa-row"><span class="hz-eqa-tag ' + (rsN ? "red" : "ok") + '">' + rsN + ' item' + (rsN === 1 ? '' : 's') + ' to restock</span><span class="hz-eqa-tag ' + (badN ? "red" : "ok") + '">' + badN + ' expired</span><button class="hz-eqa-btn sm" onclick="HZ_EQA.st=null;hzEqAdminDraw()">↻ Refresh</button></div>'
     + (rows || '<div class="hz-eqa-dim">No bags or ambulances yet.</div>') + '</div>';
 }
@@ -20727,6 +20749,150 @@ function hzEqAdminRestocked(id) {
   db.collection("equipRestock").doc(id).set({ open: false, doneAt: Date.now(), doneBy: "admin", doneHow: "admin" }, { merge: true }).then(function() {
     if (HZ_EQA.st) HZ_EQA.st.rs = HZ_EQA.st.rs.filter(function(r) { return r.id !== id; }); hzEqAdminDraw(); hzEqAdminToast("✓ Marked restocked");
   }).catch(function(e) { hzEqAdminToast("Error: " + e.message, true); });
+}
+// ── 12.739 live status + 💊 Expired meds report + 🗓 Last checked report ──
+// (Sam: "a way for me to A) see live and generate a report of who has meds expired B) see live and generate a report of when people last checked their bags")
+function hzEqAdminShown() { var el = document.getElementById("adm-equip-body"); return !!(el && el.offsetParent); }
+function hzEqAdminLiveDraw() { if (["all", "reports"].indexOf(HZ_EQA.tab) !== -1 && hzEqAdminShown()) hzEqAdminDraw(); }
+function hzEqLiveTag() { return HZ_EQA.liveOn === true ? '<span class="hz-eqa-live">● LIVE</span>' : ''; }
+function hzEqAdminLive() {
+  if (HZ_EQA.liveOn) return;
+  var q1 = db.collection("equipChecks").orderBy("at", "desc").limit(400);
+  if (!q1 || typeof q1.onSnapshot !== "function") { HZ_EQA.liveOn = setInterval(function() { if (hzEqAdminShown()) hzEqAdminLoadStatus().then(hzEqAdminLiveDraw); }, 60000); return; }
+  HZ_EQA.liveOn = true; var L = { last: null, rs: null, exp: null };
+  var put = function() { if (L.last && L.rs && L.exp) { HZ_EQA.st = { last: L.last, rs: L.rs, exp: L.exp }; hzEqAdminLiveDraw(); } };
+  q1.onSnapshot(function(snap) { var m = {}; snap.forEach(function(d) { var c = d.data(); if (!m[c.target] || (c.at || 0) > (m[c.target].at || 0)) m[c.target] = c; }); L.last = m; put(); }, function() { L.last = L.last || {}; put(); });
+  db.collection("equipRestock").where("open", "==", true).onSnapshot(function(snap) { var a = []; snap.forEach(function(d) { a.push(Object.assign({ id: d.id }, d.data())); }); L.rs = a; put(); }, function() { L.rs = L.rs || []; put(); });
+  db.collection("equipExpiry").onSnapshot(function(snap) { var a = []; snap.forEach(function(d) { var e = d.data(); if (e && e.exp) a.push(Object.assign({ id: d.id }, e)); }); L.exp = a; put(); }, function() { L.exp = L.exp || []; put(); });
+}
+function hzEqAdminPrep() {
+  HZ_EQ.vehById = {}; HZ_EQA.veh.forEach(function(v) { HZ_EQ.vehById[v.id] = { kind: v.kind, units: v.units || [] }; });
+  var byDoc = {}; HZ_EQA.veh.forEach(function(v) { if (v.kind === "erv") return; var t = { doc: v.doc, id: v.id, kind: v.kind, unit: v.unit, units: v.units || [], assignedTo: v.assignedTo }; t.owners = hzEqOwners(t); byDoc[v.doc] = t; });
+  return byDoc;
+}
+function hzEqAdminOwnTxt(t) { return t.unit ? hzEqAdminWho(t.unit) : hzEqOwnList(t.owners).map(function(u) { return u === "logistics" ? "Logistics" : hzEqAdminWho(u); }).join(", "); }
+function hzEqAdminWhere(t) { return t.kind === "rig" ? t.id + " (ambulance)" : t.id + (t.unit ? " (personal)" : t.assignedTo ? " (in " + t.assignedTo + ")" : " (not in a vehicle)"); }
+function hzEqRxRows(withSoon) {
+  if (!HZ_EQA.st) return [];
+  var byDoc = hzEqAdminPrep(), out = [];
+  HZ_EQA.st.exp.forEach(function(e) {
+    var t = byDoc[e.target]; if (!t) return; var st = hzEqStatus(e.exp);
+    if (!(st.cls === "bad" || (withSoon && st.cls === "soon"))) return;
+    out.push({ sec: t.kind === "bag" && t.unit ? "p" : "v", who: hzEqAdminOwnTxt(t), where: hzEqAdminWhere(t), item: e.n || "", exp: e.exp, date: hzEqMdy(e.exp), status: st.txt, cls: st.cls === "bad" ? "red" : "gold" });
+  });
+  return out.sort(function(a, b) { return a.sec.localeCompare(b.sec) || a.who.localeCompare(b.who, undefined, { numeric: true }) || String(a.exp).localeCompare(String(b.exp)); });
+}
+function hzEqChkRows(minDays) {
+  if (!HZ_EQA.st) return [];
+  var byDoc = hzEqAdminPrep(), now = Date.now(), out = [], T = Object.keys(byDoc).map(function(k) { return byDoc[k]; });
+  var row = function(sec, who, t) {
+    var l = t && HZ_EQA.st.last[t.doc], days = l && l.at ? Math.max(0, Math.floor((now - l.at) / 864e5)) : null;
+    return { sec: sec, who: who, where: t ? hzEqAdminWhere(t) : "No personal bag", none: !t, at: l ? l.at : 0, last: l ? hzEqWhen(l.at) : (t ? "Never" : "—"), by: l ? String(l.unit || l.name || "") : "",
+      ago: !t ? "" : days == null ? "Never checked" : days === 0 ? "Today" : days === 1 ? "1 day ago" : days + " days ago", days: days, missing: l && l.missing ? l.missing.length : 0,
+      cls: !t ? "" : days == null || days > 30 ? "red" : days > 7 ? "gold" : "ok" };
+  };
+  var withBag = {};
+  T.filter(function(t) { return t.kind === "bag" && t.unit; }).forEach(function(t) { withBag[t.unit] = 1; out.push(row("p", hzEqAdminWho(t.unit), t)); });
+  HZ_EQA.users.forEach(function(u) { if (hzEqIsResp(u) && !withBag[u.unit]) out.push(row("p", hzEqAdminWho(u.unit), null)); });
+  T.filter(function(t) { return !(t.kind === "bag" && t.unit); }).forEach(function(t) { out.push(row("v", hzEqAdminOwnTxt(t), t)); });
+  out = out.filter(function(r) { return !minDays ? true : !r.none && (r.days == null || r.days >= minDays); });
+  return out.sort(function(a, b) { return a.sec.localeCompare(b.sec) || (a.none - b.none) || ((a.days == null ? 1e9 : a.days) < (b.days == null ? 1e9 : b.days) ? 1 : (a.days == null ? 1e9 : a.days) > (b.days == null ? 1e9 : b.days) ? -1 : 0) || a.who.localeCompare(b.who, undefined, { numeric: true }); });
+}
+var HZ_EQ_RX_COLS = [["who", "Responsible"], ["where", "Bag / vehicle"], ["item", "Item"], ["date", "Expiration date"], ["status", "Status"]];
+var HZ_EQ_CHK_COLS = [["who", "Member / restocked by"], ["where", "Bag / vehicle"], ["last", "Last checked"], ["ago", "How long ago"], ["by", "Checked by"]];
+var HZ_EQ_SECS = { p: "👤 Personal jump bags", v: "🚑 Vehicles & bags in vehicles" };
+function hzEqRepTable(rows, cols, tagCol) {
+  var h = "";
+  ["p", "v"].forEach(function(sec) {
+    var R = rows.filter(function(r) { return r.sec === sec; });
+    h += '<div class="hz-eqa-grp">' + hzEqEsc(HZ_EQ_SECS[sec]) + ' <small>(' + R.length + ')</small></div>';
+    if (!R.length) { h += '<div class="hz-eqa-dim">Nothing here.</div>'; return; }
+    h += '<table class="hz-eqa-tbl"><thead><tr>' + cols.map(function(c) { return '<th>' + hzEqEsc(c[1]) + '</th>'; }).join("") + '</tr></thead><tbody>'
+      + R.map(function(r) { return '<tr class="' + (r.none ? "none" : "") + '">' + cols.map(function(c) { var v = r[c[0]] == null ? "" : String(r[c[0]]); return '<td>' + (c[0] === tagCol && r.cls ? '<span class="hz-eqa-tag ' + r.cls + '">' + hzEqEsc(v) + '</span>' : hzEqEsc(v)) + '</td>'; }).join("") + '</tr>'; }).join("") + '</tbody></table>';
+  });
+  return h;
+}
+function hzEqRepNow() { return hzEqWhen(Date.now()); }
+function hzEqRepBtns(kind) { return '<button class="hz-eqa-btn sm gold" onclick="hzEqRepPrint(\'' + kind + '\')">🖨 Print / Save as PDF</button><button class="hz-eqa-btn sm" onclick="hzEqRepCsv(\'' + kind + '\')">⬇ Download for Excel</button>'; }
+function hzEqRepData(kind) {
+  return kind === "rx" ? { title: HZ_EQA.rxSoon ? "Expired & expiring meds" : "Expired meds", cols: HZ_EQ_RX_COLS, rows: hzEqRxRows(!!HZ_EQA.rxSoon), file: "expired-meds" }
+    : { title: "Last bag & vehicle checks" + (HZ_EQA.chkMin ? " — not checked in " + HZ_EQA.chkMin + "+ days" : ""), cols: HZ_EQ_CHK_COLS, rows: hzEqChkRows(HZ_EQA.chkMin || 0), file: "last-checked" };
+}
+function hzEqRepPrint(kind) {
+  var d = hzEqRepData(kind), esc = hzEqEsc, h = "";
+  ["p", "v"].forEach(function(sec) {
+    var R = d.rows.filter(function(r) { return r.sec === sec; });
+    h += '<h2>' + esc(HZ_EQ_SECS[sec].replace(/^\S+\s/, "")) + ' (' + R.length + ')</h2>' + (R.length ? '<table><tr>' + d.cols.map(function(c) { return '<th>' + esc(c[1]) + '</th>'; }).join("") + '</tr>' + R.map(function(r) { return '<tr>' + d.cols.map(function(c) { return '<td>' + esc(r[c[0]] == null ? "" : String(r[c[0]])) + '</td>'; }).join("") + '</tr>'; }).join("") + '</table>' : '<p>Nothing here.</p>');
+  });
+  var doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(d.title) + '</title><style>body{font-family:Arial,sans-serif;color:#000;margin:24px}h1{font-size:20px;margin:0 0 4px}.sub{font-size:12px;color:#444;margin:0 0 14px}h2{font-size:15px;margin:18px 0 6px;border-bottom:2px solid #d4a017;padding-bottom:3px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #999;padding:5px 7px;text-align:left;vertical-align:top}th{background:#f1e3b5}</style></head><body><h1>Hatzolah MC — ' + esc(d.title) + '</h1><div class="sub">Generated ' + esc(hzEqRepNow()) + '</div>' + h + '</body></html>';
+  var f = document.getElementById("hz-eq-printf"); if (f) f.remove();
+  f = document.createElement("iframe"); f.id = "hz-eq-printf"; f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden"; document.body.appendChild(f);
+  var w = f.contentWindow; w.document.open(); w.document.write(doc); w.document.close();
+  setTimeout(function() { try { w.focus(); w.print(); } catch (e) { hzEqAdminToast("Couldn't open printing: " + e.message, true); } }, 250);
+}
+function hzEqRepCsv(kind) {
+  var d = hzEqRepData(kind), q = function(v) { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  var lines = [["Section"].concat(d.cols.map(function(c) { return c[1]; })).map(q).join(",")].concat(d.rows.map(function(r) { return [HZ_EQ_SECS[r.sec].replace(/^\S+\s/, "")].concat(d.cols.map(function(c) { return r[c[0]]; })).map(q).join(","); }));
+  var blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }), a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = d.file + "-" + new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date()) + ".csv";
+  document.body.appendChild(a); a.click(); setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function hzEqRepLoading() { hzEqAdminLoadStatus().then(function() { if (HZ_EQA.tab === "reports") hzEqAdminDraw(); }); return '<div class="hz-eqa-card"><div class="hz-eqa-note">Loading…</div></div>'; }
+// 12.740 (Sam: "equipment reports should be under a sub sub panel called reports")
+function hzEqAdminReportsHtml() {
+  var r = HZ_EQA.rep === "chk" ? "chk" : "rx", n1 = HZ_EQA.st ? hzEqRxRows(false).length : 0, n2 = HZ_EQA.st ? hzEqChkRows(0).filter(function(x) { return x.cls === "red"; }).length : 0;
+  var sub = [["rx", "💊 Expired meds", n1], ["chk", "🗓 Last checked", n2]];   // Sam: "with a dropdown with report type"
+  return '<div class="hz-eqa-reptype"><label>Report type</label><select onchange="HZ_EQA.rep=this.value;hzEqAdminDraw()">' + sub.map(function(t) { return '<option value="' + t[0] + '"' + (r === t[0] ? " selected" : "") + '>' + t[1] + (t[2] ? ' (' + t[2] + ')' : '') + '</option>'; }).join("") + '</select></div>'
+    + (r === "chk" ? hzEqAdminChkHtml() : hzEqAdminRxHtml());
+}
+function hzEqAdminRxHtml() {
+  if (!HZ_EQA.st) return hzEqRepLoading();
+  var R = hzEqRxRows(!!HZ_EQA.rxSoon), people = {}; R.forEach(function(r) { people[r.who] = 1; });
+  return '<div class="hz-eqa-card"><div class="hz-eqa-h">💊 Expired meds report ' + hzEqLiveTag() + '</div><div class="hz-eqa-note">Every expired medication and expiring item, by who is responsible for it — the member for his personal bag, the units or Logistics for vehicles and the bags in them. Updates by itself as members enter dates. Dates come from the "Medications &amp; expiring items" part of each check.</div>'
+    + '<div class="hz-eqa-row"><span class="hz-eqa-tag ' + (R.length ? "red" : "ok") + '">' + R.length + ' item' + (R.length === 1 ? '' : 's') + ' · ' + Object.keys(people).length + ' responsible</span>'
+    + '<label class="hz-eqa-dim"><input type="checkbox" ' + (HZ_EQA.rxSoon ? "checked" : "") + ' onchange="HZ_EQA.rxSoon=this.checked;hzEqAdminDraw()"> Also show items about to expire</label><span style="flex:1"></span>' + hzEqRepBtns("rx") + '</div>'
+    + hzEqRepTable(R, HZ_EQ_RX_COLS, "status") + '</div>';
+}
+function hzEqAdminChkHtml() {
+  if (!HZ_EQA.st) return hzEqRepLoading();
+  var m = HZ_EQA.chkMin || 0, R = hzEqChkRows(m), late = R.filter(function(r) { return r.cls === "red"; }).length;
+  return '<div class="hz-eqa-card"><div class="hz-eqa-h">🗓 Last checked report ' + hzEqLiveTag() + '</div><div class="hz-eqa-note">When each personal jump bag, ambulance and vehicle bag was last checked, and by whom — oldest first. Responders with no personal bag are listed too. Updates by itself when someone finishes a check. <span class="hz-eqa-tag ok">7 days or less</span> <span class="hz-eqa-tag gold">8–30 days</span> <span class="hz-eqa-tag red">over 30 days / never</span></div>'
+    + '<div class="hz-eqa-row"><span class="hz-eqa-tag ' + (late ? "red" : "ok") + '">' + late + ' over 30 days or never</span><label class="hz-eqa-dim">Show <select onchange="HZ_EQA.chkMin=parseInt(this.value,10)||0;hzEqAdminDraw()">'
+    + [[0, "everything"], [7, "not checked in 7+ days"], [14, "not checked in 14+ days"], [30, "not checked in 30+ days"]].map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === m ? " selected" : "") + '>' + o[1] + '</option>'; }).join("") + '</select></label><span style="flex:1"></span>' + hzEqRepBtns("chk") + '</div>'
+    + hzEqRepTable(R, HZ_EQ_CHK_COLS, "ago") + '</div>';
+}
+// 12.741: 💊 Meds & dates — every medication / expiring item in that bag or ambulance with its expiration date
+function hzEqAdminMedRows(doc) {
+  var v = HZ_EQA.veh.filter(function(x) { return x.doc === doc; })[0]; if (!v) return null;
+  var names = ((HZ_EQA.perish && HZ_EQA.perish[v.kind === "rig" ? "rig" : "bag"]) || HZ_EQ_PERISH).filter(Boolean).slice();
+  var ex = (HZ_EQA.st ? HZ_EQA.st.exp : []).filter(function(e) { return e.target === doc; }), by = {};
+  ex.forEach(function(e) { by[e.n] = e; if (names.indexOf(e.n) === -1) names.push(e.n); });
+  var rank = { bad: 0, soon: 1, none: 2, ok: 3 };
+  var rows = names.map(function(n) { var e = by[n], st = hzEqStatus(e ? e.exp : ""); return { n: n, exp: e ? e.exp : "", date: e ? hzEqMdy(e.exp) : "—", st: st, by: e && (e.by || e.unit) ? String(e.by || e.unit) : "" }; });
+  rows.sort(function(a, b) { return (rank[a.st.cls] - rank[b.st.cls]) || String(a.exp || "9").localeCompare(String(b.exp || "9")) || a.n.localeCompare(b.n, undefined, { numeric: true }); });
+  return { v: v, rows: rows };
+}
+function hzEqAdminMeds(doc) {
+  var go = function() {
+    var d = hzEqAdminMedRows(doc); if (!d) return;
+    var v = d.v, who = v.kind === "rig" ? "Ambulance" : v.unit ? "Personal · " + hzEqAdminWho(v.unit) : v.assignedTo ? "In " + v.assignedTo : "Not in a vehicle";
+    var bad = d.rows.filter(function(r) { return r.st.cls === "bad"; }).length, soon = d.rows.filter(function(r) { return r.st.cls === "soon"; }).length, none = d.rows.filter(function(r) { return r.st.cls === "none"; }).length;
+    var h = '<div class="hz-eqa-dim" style="margin:0 0 8px">' + hzEqEsc(who) + '</div><div class="hz-eqa-row"><span class="hz-eqa-tag ' + (bad ? "red" : "ok") + '">' + bad + ' expired</span>' + (soon ? '<span class="hz-eqa-tag gold">' + soon + ' expiring</span>' : '') + (none ? '<span class="hz-eqa-tag" style="background:#555;color:#fff">' + none + ' no date yet</span>' : '') + '</div>'
+      + '<div style="max-height:60vh;overflow:auto"><table class="hz-eqa-tbl"><thead><tr><th>Medication / item</th><th>Expiration date</th><th>Status</th></tr></thead><tbody>'
+      + d.rows.map(function(r) { return '<tr><td>' + hzEqEsc(r.n) + '</td><td>' + hzEqEsc(r.date) + '</td><td><span class="hz-eqa-tag ' + (r.st.cls === "bad" ? "red" : r.st.cls === "soon" ? "gold" : r.st.cls === "ok" ? "ok" : "") + '"' + (r.st.cls === "none" ? ' style="background:#555;color:#fff"' : '') + '>' + hzEqEsc(r.st.txt) + '</span></td></tr>'; }).join("") + '</tbody></table></div>';
+    hzEqDlg("💊 " + v.id + " — meds & expiration dates", h, [["🖨 Print", "hzEqAdminMedsPrint('" + hzEqEsc(doc) + "')", ""], ["Close", "hzEqDlgClose()", ""]]);
+    var bx = document.querySelector("#hz-eq-dlg .hz-eq-dlgbox"); if (bx) { bx.style.maxWidth = "760px"; bx.style.width = "92vw"; }
+  };
+  if (HZ_EQA.st) go(); else hzEqAdminLoadStatus().then(go);
+}
+function hzEqAdminMedsPrint(doc) {
+  var d = hzEqAdminMedRows(doc); if (!d) return; var esc = hzEqEsc;
+  var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(d.v.id) + '</title><style>body{font-family:Arial,sans-serif;color:#000;margin:24px}h1{font-size:20px;margin:0 0 4px}.sub{font-size:12px;color:#444;margin:0 0 14px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #999;padding:5px 7px;text-align:left}th{background:#f1e3b5}</style></head><body><h1>' + esc(d.v.id) + ' — meds &amp; expiration dates</h1><div class="sub">' + esc(d.v.unit ? hzEqAdminWho(d.v.unit) : d.v.kind === "rig" ? "Ambulance" : (d.v.assignedTo ? "In " + d.v.assignedTo : "")) + ' · Generated ' + esc(hzEqRepNow()) + '</div><table><tr><th>Medication / item</th><th>Expiration date</th><th>Status</th></tr>'
+    + d.rows.map(function(r) { return '<tr><td>' + esc(r.n) + '</td><td>' + esc(r.date) + '</td><td>' + esc(r.st.txt) + '</td></tr>'; }).join("") + '</table></body></html>';
+  var f = document.getElementById("hz-eq-printf"); if (f) f.remove();
+  f = document.createElement("iframe"); f.id = "hz-eq-printf"; f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden"; document.body.appendChild(f);
+  var w = f.contentWindow; w.document.open(); w.document.write(html); w.document.close();
+  setTimeout(function() { try { w.focus(); w.print(); } catch (e) { hzEqAdminToast("Couldn't open printing: " + e.message, true); } }, 250);
 }
 // ── 👤 Personal jump bags ──
 // 12.737 (Sam: "only responders have personal bags")
@@ -20819,7 +20985,7 @@ function hzEqAdminDelBagGo(doc) { db.collection("vehicles").doc(doc).delete().th
 function hzEqAdminListsHtml() {
   var w = HZ_EQA.which, L = HZ_EQA.lists[w];
   var items = L.reduce(function(a, s) { return a + s.items.length; }, 0), qs = L.reduce(function(a, s) { return a + s.checks.length; }, 0);
-  var h = '<div class="hz-eqa-card"><div class="hz-eqa-h">📋 Check lists</div><div class="hz-eqa-note"><b>Where it takes effect:</b> the next check anyone starts (phone and computer). Items are marked Present / Missing with the quantity shown; questions are answered Yes / No. Renaming an item starts it fresh on the restock list.</div>'
+  var h = '<div class="hz-eqa-card"><div class="hz-eqa-h">📋 Check lists</div><div class="hz-eqa-note"><b>Where it takes effect:</b> the next check anyone starts (phone and computer), and the items responders can pick in Service Helpdesk ▸ New ▸ 📦 Restock (the quantity here is shown as &quot;should have&quot;). Items are marked Present / Missing with the quantity shown; questions are answered Yes / No. Renaming an item starts it fresh on the restock list.</div>'
     + '<div class="hz-eqa-row"><button class="hz-eqa-btn' + (w === "bag" ? " gold" : "") + '" onclick="HZ_EQA.which=\'bag\';hzEqAdminDraw()">🎒 Bag check</button><button class="hz-eqa-btn' + (w === "rig" ? " gold" : "") + '" onclick="HZ_EQA.which=\'rig\';hzEqAdminDraw()">🚑 Rig check</button>'
     + '<span class="hz-eqa-dim">' + L.length + ' sections · ' + items + ' items · ' + qs + ' questions</span></div>';
   L.forEach(function(sec, si) {
@@ -20929,6 +21095,13 @@ function hzEqAdminCss() {
     + ".hz-eqa-btn.gold{background:#d4a017;color:#000}.hz-eqa-btn.red{background:#c62828;border-color:#c62828;color:#fff}"
     + ".hz-eqa-btn[disabled]{opacity:.35;cursor:default}"
     + ".hz-eqa-save{position:sticky;bottom:0;display:flex;gap:10px;align-items:center;padding:12px 0 2px;margin-top:8px;background:linear-gradient(transparent,var(--card-bg,#0b0b0b) 35%)}"
+    + ".hz-eqa-grp{font-family:Oswald,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#d4a017;font-size:.95rem;margin:16px 0 4px;padding:6px 0 4px;border-bottom:2px solid #d4a017}.hz-eqa-grp small{opacity:.7;font-family:inherit}"
+    + ".hz-eqa-reptype{display:flex;align-items:center;gap:10px;margin:0 0 12px}.hz-eqa-reptype label{font-family:Oswald,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#d4a017;font-size:.9rem}"
+    + "html body:not(#hzA):not(#hzB):not(#hzC) .hz-eqa-reptype select{background:#000 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;border:2px solid #d4a017 !important;border-radius:10px !important;padding:8px 12px !important;font-weight:700 !important;font-size:.95rem !important;min-width:260px;cursor:pointer}"
+    + "html body:not(#hzA):not(#hzB):not(#hzC) .hz-eqa-reptype select option{background:#000;color:#d4a017}"
+    + ".hz-eqa-live{display:inline-block;margin-left:8px;font-size:.7rem;letter-spacing:.06em;background:#34c759;color:#000;border-radius:999px;padding:2px 8px;vertical-align:middle}"
+    + ".hz-eqa-tbl{width:100%;border-collapse:collapse;font-size:.82rem;margin:4px 0 6px}.hz-eqa-tbl th{text-align:left;color:#d4a017;font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;padding:6px 8px;border-bottom:1px solid rgba(212,160,23,.5)}"
+    + ".hz-eqa-tbl td{padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.08);color:var(--white,#f2f2f2);vertical-align:top}.hz-eqa-tbl tr.none td{color:var(--gray,#9aa0a6);font-style:italic}"
     + "@media (max-width:900px){.hz-eqa-line{grid-template-columns:1fr}.hz-eqa-line .act{justify-content:flex-start}.hz-eqa-two{grid-template-columns:1fr}}";
   document.head.appendChild(s);
 }
