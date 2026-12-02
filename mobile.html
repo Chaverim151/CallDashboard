@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.243"; window.M_BUILD = BUILD;
+  var BUILD = "9.247"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -21151,12 +21151,12 @@ function hzDsHint(px) {
   var el = document.getElementById("ds-hint-" + px); if (!el) return;
   var st = (document.getElementById("ds-" + px + "-st") || {}).value || "", en = (document.getElementById("ds-" + px + "-en") || {}).value || "";
   st = st.trim(); en = en.trim();
-  if (!hzDsHmOk(st) || !hzDsHmOk(en) || st === en) { el.textContent = "Type the start and end in 24-hour time. If the end is earlier than the start, the shift goes past midnight and ends the next morning."; el.style.color = ""; return; }
+  if (!hzDsHmOk(st) || !hzDsHmOk(en) || st === en) { el.textContent = "24-hour time, e.g. 22:00 to 07:00. An end earlier than the start means it ends the next morning."; el.style.color = ""; return; }
   var dEl = document.getElementById("ds-" + px + "-date"), d = dEl && /^\d{4}-\d{2}-\d{2}$/.test(dEl.value) ? dEl.value : "";
   var over = en <= st && en !== "00:00", mid = en === "00:00" || en === "23:59";
   var len = (function() { var a = +st.slice(0, 2) * 60 + +st.slice(3), b = en === "23:59" ? 1440 : +en.slice(0, 2) * 60 + +en.slice(3); var m = b > a ? b - a : b + 1440 - a; return (Math.floor(m / 60) ? Math.floor(m / 60) + "h" : "") + (m % 60 ? " " + (m % 60) + "m" : ""); })();
-  if (d) el.innerHTML = "Starts <b>" + hzDsDayLabel(d) + " " + st + "</b> · ends <b>" + (over ? hzDsDayLabel(hzDsAddDays(d, 1)) + " " + en : mid ? hzDsDayLabel(hzDsAddDays(d, 1)) + " 00:00 (midnight)" : hzDsDayLabel(d) + " " + en) + "</b> (" + len.trim() + ")" + (over ? " — overnight; it is listed under " + hzDsDayLabel(d) + ", the day it starts" : "");
-  else el.innerHTML = "Each shift starts at <b>" + st + "</b> on the ticked day and ends " + (over ? "<b>the next morning at " + en + "</b>" : mid ? "<b>at 00:00 (midnight)</b>" : "at <b>" + en + "</b>") + " (" + len.trim() + ")" + (over ? " — tick the day the shift <u>starts</u> (e.g. Saturday for a Saturday-night shift)" : "");
+  if (d) el.innerHTML = "Starts <b>" + hzDsDayLabel(d) + " " + st + "</b> · ends <b>" + (over ? hzDsDayLabel(hzDsAddDays(d, 1)) + " " + en : mid ? hzDsDayLabel(hzDsAddDays(d, 1)) + " 00:00 (midnight)" : hzDsDayLabel(d) + " " + en) + "</b> (" + len.trim() + ")";
+  else el.innerHTML = "<b>" + st + "</b> to <b>" + en + (over || mid ? " the next morning" : "") + "</b> (" + len.trim() + ")" + (over ? " — tick the night it starts" : "");
   el.style.color = over ? "#d4a017" : "";
 }
 function hzDsLen(s) { var m = Math.round((s.end - s.start) / 60000), h = Math.floor(m / 60), r = m % 60; return (h ? h + "h" : "") + (r ? (h ? " " : "") + r + "m" : ""); }
@@ -21687,15 +21687,19 @@ function hzDsFind(id) { return HZ_DS.shifts.concat(HZ_DS.open, HZ_DS.mine, HZ_DS
 function hzDsEdit(id) {
   var s = hzDsFind(id); if (!s) return;
   var d = hzDsYmd(s.start), rule = s.ruleId ? HZ_DS.rules[s.ruleId] : null;
-  var h = '<div class="hz-ds-note">' + hzDsDayLabel(d) + ' · now ' + hzDsRange(s) + (s.ruleId ? ' · 🔁 part of a recurring series — changes here are for this day only' : '') + '</div>'
+  var h = '<div class="hz-ds-note">' + hzDsDayLabel(d) + ' · ' + hzDsRange(s) + '</div>' + (rule ? hzDsScopeSeg(true, rule.id, id) : '')
     + '<label class="hz-kb-l">Dispatcher<select id="ds-e-who">' + hzDsDispOptions(s.uid, true) + '</select></label>'
     + '<label class="hz-kb-l">Date the shift starts<input id="ds-e-date" type="date" value="' + d + '" onchange="hzDsHint(\'e\')"></label>'
     + '<div class="hz-ds-2"><label class="hz-kb-l">Start (24h)<input id="ds-e-st" value="' + hzDsHm(s.start) + '" maxlength="5" oninput="hzDsHint(\'e\')"></label><label class="hz-kb-l">End (24h)<input id="ds-e-en" value="' + hzDsHm(s.end) + '" maxlength="5" oninput="hzDsHint(\'e\')"></label></div><div class="hz-kb-note" id="ds-hint-e"></div>'
     + '<label class="hz-kb-l">Note (optional)<input id="ds-e-note" maxlength="200" value="' + hzDsEsc(s.note || "") + '"></label>'
     + '<div class="hz-kb-bar" style="margin:12px 0 0;flex-wrap:wrap">' + (s.uid ? '<button class="hz-kb-sm red" style="height:auto;padding:8px 12px" onclick="hzDsMakeOpen(\'' + id + '\')">⭕ Make it an open shift</button>' : '')
-    + (rule ? '<button class="hz-kb-btn" onclick="hzDsRuleForm(\'' + rule.id + '\')">🔁 Change the whole series…</button>' : '')
     + '<span style="flex:1"></span><button class="hz-kb-btn" onclick="hzDsDlgClose()">Cancel</button><button class="hz-kb-btn go" onclick="hzDsEditSave(\'' + id + '\')">Save</button></div>';
-  hzDsDlg("✏️ Change this shift", h); hzDsHint("e");
+  hzDsDlg("✏️ Edit shift", h); hzDsHint("e");
+}
+// 12.760 (Sam: "add a toggle on the first form that switches Change this shift / Change recurring"): This shift ⇄ Every week
+function hzDsScopeSeg(day, rid, sid) {
+  return '<div class="hz-kb-seg hz-ds-scope"><button type="button" class="' + (day ? 'on' : '') + '"' + (day ? '' : ' onclick="hzDsEdit(\'' + sid + '\')"') + '>✏️ This shift only</button>'
+    + '<button type="button" class="' + (day ? '' : 'on') + '"' + (day ? ' onclick="hzDsRuleForm(\'' + rid + '\',\'' + sid + '\')"' : '') + '>🔁 Update recurring shift</button></div>';
 }
 function hzDsEditSave(id) {
   var s = hzDsFind(id); if (!s) return;
@@ -21722,18 +21726,18 @@ function hzDsCancelShift(id) {   // 12.756: no button calls this any more (shift
   (s.ruleId ? ref.update({ cancelled: true, edited: true, updatedAt: Date.now() }) : ref.delete()).then(function() { hzDsDlgClose(); hzDsToast("Shift removed"); hzDsLoad(); }).catch(function(e) { hzDsToast("Not removed: " + e.message, true); });
 }
 // ── coordinator: change / stop a whole recurring series ──
-function hzDsRuleForm(rid) {
+function hzDsRuleForm(rid, sid) {
   var r = HZ_DS.rules[rid]; if (!r) return;
-  var h = '<div class="hz-ds-note">Changes apply to this series from today on. Days you already changed by hand stay as they are.</div>'
+  var h = (sid && hzDsFind(sid) ? hzDsScopeSeg(false, rid, sid) : '') + '<div class="hz-ds-note">Changes apply from today on, every week. Single days you already edited stay as they are.</div>'
     + '<label class="hz-kb-l">Dispatcher<select id="ds-r-who">' + hzDsDispOptions(r.uid, true) + '</select></label>'
     + '<div class="hz-kb-l">Days</div><div class="hz-kb-roles">' + HZ_DS_DOW.map(function(d, i) { return '<label><input type="checkbox" class="ds-r-day" value="' + i + '"' + (r.days.indexOf(i) !== -1 ? ' checked' : '') + '> ' + d + '</label>'; }).join("") + '</div>'
     + '<div class="hz-ds-2"><label class="hz-kb-l">Start (24h)<input id="ds-r-st" value="' + hzDsEsc(r.startTime) + '" maxlength="5" oninput="hzDsHint(\'r\')"></label><label class="hz-kb-l">End (24h)<input id="ds-r-en" value="' + hzDsEsc(r.endTime) + '" maxlength="5" oninput="hzDsHint(\'r\')"></label></div><div class="hz-kb-note" id="ds-hint-r"></div>'
     + '<label class="hz-kb-l">Repeats<select id="ds-r-every"><option value="1"' + ((r.every || 1) === 1 ? ' selected' : '') + '>Every week</option><option value="2"' + (r.every === 2 ? ' selected' : '') + '>Every 2 weeks</option></select></label>'
-    + '<label class="hz-kb-l">Until (optional)<input id="ds-r-until" type="date" value="' + hzDsEsc(r.until || "") + '"></label>'
+    + '<label class="hz-kb-l">Last day (optional)<input id="ds-r-until" type="date" value="' + hzDsEsc(r.until || "") + '"></label>'
     + '<label class="hz-kb-l">Note (optional)<input id="ds-r-note" maxlength="200" value="' + hzDsEsc(r.note || "") + '"></label>'
-    + '<div class="hz-kb-bar" style="margin:12px 0 0;flex-wrap:wrap"><button class="hz-kb-sm red" style="height:auto;padding:8px 12px" onclick="hzDsRuleStop(\'' + rid + '\')">⏹ Stop this series</button><span style="flex:1"></span>'
-    + '<button class="hz-kb-btn" onclick="hzDsDlgClose()">Cancel</button><button class="hz-kb-btn go" onclick="hzDsRuleSave(\'' + rid + '\')">Save series</button></div>';
-  hzDsDlg("🔁 Recurring series", h); hzDsHint("r");
+    + '<div class="hz-kb-bar" style="margin:12px 0 0;flex-wrap:wrap"><button class="hz-kb-sm red" style="height:auto;padding:8px 12px" onclick="hzDsRuleStop(\'' + rid + '\')">⏹ End this weekly shift</button><span style="flex:1"></span>'
+    + '<button class="hz-kb-btn" onclick="hzDsDlgClose()">Cancel</button><button class="hz-kb-btn go" onclick="hzDsRuleSave(\'' + rid + '\')">Save</button></div>';
+  hzDsDlg("🔁 Update recurring shift" + (r.unit ? " — " + hzDsEsc(r.unit) : ""), h); hzDsHint("r");
 }
 function hzDsRuleAll(rid) {   // every shift of this series
   return db.collection("dispShifts").where("ruleId", "==", rid).get().then(function(snap) { var a = []; snap.forEach(function(d) { a.push(Object.assign({ id: d.id }, d.data())); }); return a; });
@@ -21751,12 +21755,15 @@ function hzDsRuleSave(rid) {
   db.collection("dispRules").doc(rid).set(nr).then(function() { return hzDsRuleAll(rid); }).then(function(all) {
     var keep = {}, b = db.batch(), now = Date.now();
     all.forEach(function(x) { if (x.edited || x.cancelled || x.start < now) keep[x.id] = x; else b.delete(db.collection("dispShifts").doc(x.id)); });   // started / past / hand-changed days stay
+    // 12.759 (Sam: "I updated the recurring shift to MC-36 — when I click save it still shows MC-10"): a new dispatcher also goes onto
+    // future hand-edited days that still have the old dispatcher (their changed times stay); days given to someone else or made open stay
+    if (w.uid !== r.uid) all.forEach(function(x) { if (keep[x.id] && !x.cancelled && x.start >= now && x.uid === r.uid) { b.update(db.collection("dispShifts").doc(x.id), { uid: w.uid, unit: w.unit, name: w.name, remindedFor: [], updatedAt: now }); } });
     return b.commit().then(function() { nr.id = rid; return hzDsMaterialize(nr, keep); });
   }).then(function() { return hzDsBlendFor(w.uid); }).then(function(r) { hzDsDlgClose(); hzDsToast(r.rules ? "✓ Series changed and blended with the one next to it" : "✓ Series changed"); hzDsLoad(); }).catch(function(e) { hzDsMsg("Not saved: " + e.message, true); });
 }
 function hzDsRuleStop(rid) {
   var r = HZ_DS.rules[rid]; if (!r) return;
-  if (typeof hzOk === "function" && !hzOk(arguments, this, "Stop this recurring series" + (r.unit ? " (" + r.unit + ")" : "") + "?\nIts shifts from today on stay on the schedule as open shifts (we work 24 hours — nothing is deleted). Past shifts stay.")) return;
+  if (typeof hzOk === "function" && !hzOk(arguments, this, "End " + (r.unit || "this") + "'s weekly shift?\nFrom today on those days become open shifts for someone else to take. Past shifts stay.")) return;
   db.collection("dispRules").doc(rid).update({ active: false, updatedAt: Date.now() }).then(function() { return hzDsRuleFuture(rid); }).then(function(fut) {
     var b = db.batch(), now = Date.now(); fut.forEach(function(x) { if (!x.cancelled && x.uid === r.uid) b.update(db.collection("dispShifts").doc(x.id), { uid: "", unit: "", name: "", edited: true, remindedFor: [], updatedAt: now }); }); return b.commit();   // 12.756: open, never deleted
   }).then(function() { hzDsDlgClose(); hzDsToast("Series stopped"); hzDsLoad(); }).catch(function(e) { hzDsToast("Not stopped: " + e.message, true); });
@@ -22212,6 +22219,7 @@ function hzDsCss() {
     + P + ".hz-ds-cover{white-space:nowrap}" + P + ".hz-ds-row:has(.hz-ds-cover){flex-wrap:wrap}" + P + ".hz-ds-row:has(.hz-ds-cover) .a{flex-basis:100%;justify-content:flex-end;flex-wrap:wrap}"
     // 12.757 (Sam: "revert schedule design, just move the buttons previous next") — the one-column-per-day computer layout (12.755) is gone
     + P + ".hz-ds-weeknav-b{margin-top:14px}"
+    + P + ".hz-ds-scope{margin:4px 0 12px}" + P + ".hz-ds-scope button{flex:1}"
     + P + ".hz-ds-modopt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#000;border:1.5px solid #d4a017;border-radius:12px;padding:12px 14px;margin:0 0 8px;cursor:pointer;font-family:inherit;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2}"
     + P + ".hz-ds-modopt:hover{background:rgba(212,160,23,.12)}" + P + ".hz-ds-modopt .i{font-size:1.5rem;line-height:1}" + P + ".hz-ds-modopt .t{flex:1;display:flex;flex-direction:column;gap:2px}"
     + P + ".hz-ds-modopt b{color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1rem}" + P + ".hz-ds-modopt small{font-size:.8rem;opacity:.85;line-height:1.35}" + P + ".hz-ds-modopt .c{color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1.6rem;line-height:1}"
