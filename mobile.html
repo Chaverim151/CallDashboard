@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.238"; window.M_BUILD = BUILD;
+  var BUILD = "9.240"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -21613,6 +21613,18 @@ function hzDsRuleClash(r, rid) {   // a message when the series would only partl
 // join every back-to-back pair of this person's series, then their touching shifts. Resolves { rules, shifts } = how many joins
 function hzDsBlendFor(uid) {
   var res = { rules: 0, shifts: 0 };
+  // 12.754 (Sam: "a dispatcher dropped the December 5th shift and now it disappeared — it's not in open shifts"): never join for a
+  // dispatcher who has a drop / cover / trade request still waiting — joining replaced the shift the request points at.
+  return Promise.all([
+    db.collection("dispRequests").where("uid", "==", uid).get().catch(function() { return null; }),
+    db.collection("dispRequests").where("coverUid", "==", uid).get().catch(function() { return null; })
+  ]).then(function(q) {
+    var busy = false; q.forEach(function(sn) { if (sn) sn.forEach(function(d) { var st = (d.data() || {}).status; if (st === "pending" || st === "awaiting") busy = true; }); });
+    if (busy) { console.log("hzDsBlendFor " + uid + ": skipped — a request is waiting"); return res; }
+    return hzDsBlendRun(uid, res);
+  });
+}
+function hzDsBlendRun(uid, res) {
   var rulesOf = function() { return db.collection("dispRules").where("uid", "==", uid).get().then(function(sn) { var a = []; sn.forEach(function(d) { var x = Object.assign({ id: d.id }, d.data()); if (x.active !== false) a.push(x); }); return a; }); };
   var step = function(n) {
     if (n > 12) return Promise.resolve();
@@ -21626,7 +21638,7 @@ function hzDsBlendFor(uid) {
         .then(function(x) {
           var now = Date.now(), keep = {}, bt = db.batch();
           x[0].forEach(function(d) { if (d.edited || d.cancelled || d.start < now) keep[d.id] = d; else bt.delete(db.collection("dispShifts").doc(d.id)); });
-          x[1].forEach(function(d) { if (d.start >= now && !d.edited) bt.delete(db.collection("dispShifts").doc(d.id)); });   // the joined series' own future days (changed days stay and get joined below)
+          x[1].forEach(function(d) { if (d.start >= now && !d.edited) bt.update(db.collection("dispShifts").doc(d.id), { cancelled: true, blended: true, blendedInto: a.id, updatedAt: now }); });   // 12.754: kept (hidden), not deleted   // the joined series' own future days (changed days stay and get joined below)
           return bt.commit().then(function() { j.id = a.id; HZ_DS.rules[a.id] = j; if (HZ_DS.rules[b.id]) HZ_DS.rules[b.id].active = false; return hzDsMaterialize(j, keep); });
         }).then(function() { return step(n + 1); });
     });
@@ -22186,6 +22198,7 @@ function hzDsCss() {
     + P + ".hz-ds-bar{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 6px}"
     + P + ".hz-ds-kind{font-weight:700;color:#d4a017;-webkit-text-fill-color:#d4a017;margin:2px 0}"
     + P + ".hz-ds-drop{white-space:nowrap}"
+    + P + ".hz-ds-row:has(.hz-ds-pill){flex-wrap:wrap}" + P + ".hz-ds-row:has(.hz-ds-pill) .a{flex-basis:100%;justify-content:flex-end;flex-wrap:wrap}" + P + ".hz-ds-row .a .hz-ds-pill{max-width:100%;overflow:hidden;text-overflow:ellipsis}"   // 12.753 (Sam: the "🤝 MC-705 · waiting for them" pill sat on top of the name) — own line, like ✏️ Modify shift
     + P + ".hz-ds-cover{white-space:nowrap}" + P + ".hz-ds-row:has(.hz-ds-cover){flex-wrap:wrap}" + P + ".hz-ds-row:has(.hz-ds-cover) .a{flex-basis:100%;justify-content:flex-end;flex-wrap:wrap}"
     + P + ".hz-ds-modopt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#000;border:1.5px solid #d4a017;border-radius:12px;padding:12px 14px;margin:0 0 8px;cursor:pointer;font-family:inherit;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2}"
     + P + ".hz-ds-modopt:hover{background:rgba(212,160,23,.12)}" + P + ".hz-ds-modopt .i{font-size:1.5rem;line-height:1}" + P + ".hz-ds-modopt .t{flex:1;display:flex;flex-direction:column;gap:2px}"
