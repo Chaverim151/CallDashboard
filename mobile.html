@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.247"; window.M_BUILD = BUILD;
+  var BUILD = "9.249"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -21358,9 +21358,17 @@ function hzDsDropBtn(s) {
   var r = HZ_DS.myReqs.filter(function(x) { return x.status === "pending" && x.kind === "drop" && x.shiftId === s.id; })[0];
   // 12.748 (Sam: "turn it into one button on the schedule card — Modify shift — which shows a modal: Drop shift, Select coverage, Trade shifts; same approval process")
   var pill = hzDsCoverBtn(s);
-  if (r) return '<span class="hz-ds-pill">Drop requested' + (r.full ? '' : ' ' + hzDsHm(r.start) + '–' + hzDsHm(r.end)) + '</span>';
+  if (r) return '<span class="hz-ds-pill">Drop requested' + (r.full ? '' : ' ' + hzDsHm(r.start) + '–' + hzDsHm(r.end)) + '</span>' + hzDsRetractBtn(r);
   if (pill) return pill;
   return '<button class="hz-kb-btn hz-ds-drop" onclick="hzDsModify(\'' + s.id + '\')">✏️ Modify shift</button>';
+}
+// 12.762 (Sam: "once I submit for coverage allow me to retract my request"): ✕ Retract right on the shift card (drop, coverage, trade)
+function hzDsRetractBtn(r) { return '<button class="hz-ds-retract" onclick="hzDsRetract(\'' + r.id + '\')">✕ Retract</button>'; }
+function hzDsRetract(rid) {
+  var r = (HZ_DS.myReqs || []).filter(function(x) { return x.id === rid; })[0]; if (!r) return;
+  var what = r.kind === "cover" ? "your coverage request to " + (r.coverUnit || "them") : r.kind === "trade" ? "your trade with " + (r.coverUnit || "them") : "your drop request";
+  if (typeof hzOk === "function" && !hzOk(arguments, this, "Retract " + what + "?\nThe shift stays yours." + (r.kind !== "drop" && r.status === "awaiting" ? "\n" + (r.coverUnit || "They") + " will be told it's cancelled." : ""))) return;
+  hzDsReqCancel(rid);
 }
 function hzDsModify(id) {
   var s = hzDsFind(id); if (!s) return;
@@ -21374,9 +21382,9 @@ function hzDsModify(id) {
 // 12.746: 🤝 ask a specific dispatcher to cover (all of it or part) — they accept, then a coordinator / admin approves
 function hzDsCoverBtn(s) {
   var c = HZ_DS.myReqs.filter(function(x) { return (x.status === "awaiting" || x.status === "pending") && x.kind === "cover" && x.shiftId === s.id; })[0];
-  if (c) return '<span class="hz-ds-pill">🤝 ' + hzDsEsc(c.coverUnit || c.coverName || "") + (c.status === "awaiting" ? ' · waiting for them' : ' · waiting for approval') + '</span>';
+  if (c) return '<span class="hz-ds-pill">🤝 ' + hzDsEsc(c.coverUnit || c.coverName || "") + (c.status === "awaiting" ? ' · waiting for them' : ' · waiting for approval') + '</span>' + hzDsRetractBtn(c);
   var t = HZ_DS.myReqs.filter(function(x) { return (x.status === "awaiting" || x.status === "pending") && x.kind === "trade" && x.shiftId === s.id; })[0];
-  if (t) return '<span class="hz-ds-pill">🔁 Trade with ' + hzDsEsc(t.coverUnit || "") + (t.status === "awaiting" ? ' · waiting for them' : ' · waiting for approval') + '</span>';
+  if (t) return '<span class="hz-ds-pill">🔁 Trade with ' + hzDsEsc(t.coverUnit || "") + (t.status === "awaiting" ? ' · waiting for them' : ' · waiting for approval') + '</span>' + hzDsRetractBtn(t);
   return "";   // 12.748: the buttons moved into ✏️ Modify shift
 }
 // 12.747 (Sam: "add functionality for dispatchers to trade shifts — same thing, both sides accept and then admin approves"):
@@ -21735,9 +21743,17 @@ function hzDsRuleForm(rid, sid) {
     + '<label class="hz-kb-l">Repeats<select id="ds-r-every"><option value="1"' + ((r.every || 1) === 1 ? ' selected' : '') + '>Every week</option><option value="2"' + (r.every === 2 ? ' selected' : '') + '>Every 2 weeks</option></select></label>'
     + '<label class="hz-kb-l">Last day (optional)<input id="ds-r-until" type="date" value="' + hzDsEsc(r.until || "") + '"></label>'
     + '<label class="hz-kb-l">Note (optional)<input id="ds-r-note" maxlength="200" value="' + hzDsEsc(r.note || "") + '"></label>'
+    + '<div id="ds-r-edited"></div>'
     + '<div class="hz-kb-bar" style="margin:12px 0 0;flex-wrap:wrap"><button class="hz-kb-sm red" style="height:auto;padding:8px 12px" onclick="hzDsRuleStop(\'' + rid + '\')">⏹ End this weekly shift</button><span style="flex:1"></span>'
     + '<button class="hz-kb-btn" onclick="hzDsDlgClose()">Cancel</button><button class="hz-kb-btn go" onclick="hzDsRuleSave(\'' + rid + '\')">Save</button></div>';
   hzDsDlg("🔁 Update recurring shift" + (r.unit ? " — " + hzDsEsc(r.unit) : ""), h); hzDsHint("r");
+  // 12.763 (Sam: "if I make an edit to the recurring shift after making an edit to that specific shift, it should override the earlier edit"):
+  // saving the recurring shift resets future hand-edited days to it — except days changed by an approved coverage / trade / drop, and open days
+  hzDsRuleAll(rid).then(function(all) {
+    var now = Date.now(), ed = all.filter(function(x) { return x.edited && !x.cancelled && x.start >= now; });
+    var redo = ed.filter(hzDsRedoable), box = document.getElementById("ds-r-edited"); if (!box || !redo.length) return;
+    box.innerHTML = '<div class="hz-ds-note">✏️ Saving also replaces ' + redo.length + ' day' + (redo.length === 1 ? '' : 's') + ' changed by hand: ' + redo.slice(0, 4).map(function(x) { return hzDsDayLabel(hzDsYmd(x.start)) + ' (' + hzDsEsc(x.unit || x.name || "") + ')'; }).join(', ') + (redo.length > 4 ? ' …' : '') + '.</div>';
+  }).catch(function() {});
 }
 function hzDsRuleAll(rid) {   // every shift of this series
   return db.collection("dispShifts").where("ruleId", "==", rid).get().then(function(snap) { var a = []; snap.forEach(function(d) { a.push(Object.assign({ id: d.id }, d.data())); }); return a; });
@@ -21754,13 +21770,14 @@ function hzDsRuleSave(rid) {
   hzDsMsg("Saving…");
   db.collection("dispRules").doc(rid).set(nr).then(function() { return hzDsRuleAll(rid); }).then(function(all) {
     var keep = {}, b = db.batch(), now = Date.now();
-    all.forEach(function(x) { if (x.edited || x.cancelled || x.start < now) keep[x.id] = x; else b.delete(db.collection("dispShifts").doc(x.id)); });   // started / past / hand-changed days stay
+    all.forEach(function(x) { if ((x.edited && !hzDsRedoable(x)) || x.cancelled || x.start < now) keep[x.id] = x; else b.delete(db.collection("dispShifts").doc(x.id)); });   // 12.763: hand edits are re-made from the recurring shift   // started / past / hand-changed days stay
     // 12.759 (Sam: "I updated the recurring shift to MC-36 — when I click save it still shows MC-10"): a new dispatcher also goes onto
     // future hand-edited days that still have the old dispatcher (their changed times stay); days given to someone else or made open stay
     if (w.uid !== r.uid) all.forEach(function(x) { if (keep[x.id] && !x.cancelled && x.start >= now && x.uid === r.uid) { b.update(db.collection("dispShifts").doc(x.id), { uid: w.uid, unit: w.unit, name: w.name, remindedFor: [], updatedAt: now }); } });
     return b.commit().then(function() { nr.id = rid; return hzDsMaterialize(nr, keep); });
   }).then(function() { return hzDsBlendFor(w.uid); }).then(function(r) { hzDsDlgClose(); hzDsToast(r.rules ? "✓ Series changed and blended with the one next to it" : "✓ Series changed"); hzDsLoad(); }).catch(function(e) { hzDsMsg("Not saved: " + e.message, true); });
 }
+function hzDsRedoable(x) { return !!x.edited && !x.cancelled && !!x.uid && !x.coveredFor && !x.tradedWith && !x.splitFrom; }   // a hand edit (not an approved request, not open)
 function hzDsRuleStop(rid) {
   var r = HZ_DS.rules[rid]; if (!r) return;
   if (typeof hzOk === "function" && !hzOk(arguments, this, "End " + (r.unit || "this") + "'s weekly shift?\nFrom today on those days become open shifts for someone else to take. Past shifts stay.")) return;
@@ -22219,6 +22236,8 @@ function hzDsCss() {
     + P + ".hz-ds-cover{white-space:nowrap}" + P + ".hz-ds-row:has(.hz-ds-cover){flex-wrap:wrap}" + P + ".hz-ds-row:has(.hz-ds-cover) .a{flex-basis:100%;justify-content:flex-end;flex-wrap:wrap}"
     // 12.757 (Sam: "revert schedule design, just move the buttons previous next") — the one-column-per-day computer layout (12.755) is gone
     + P + ".hz-ds-weeknav-b{margin-top:14px}"
+    + P + ".hz-ds-edbox{display:flex;gap:10px;align-items:flex-start;border:1.5px solid #d4a017;border-radius:10px;padding:10px 12px;margin:10px 0 0;font-size:.85rem;line-height:1.45;cursor:pointer}" + P + ".hz-ds-edbox input{width:20px;height:20px;margin-top:2px;accent-color:#d4a017;flex:none}"
+    + P + ".hz-ds-retract{background:#c62828 !important;color:#fff !important;-webkit-text-fill-color:#fff !important;border:0 !important;border-radius:999px;padding:5px 12px;font-weight:800;font-size:.78rem;cursor:pointer;font-family:inherit;white-space:nowrap}"
     + P + ".hz-ds-scope{margin:4px 0 12px}" + P + ".hz-ds-scope button{flex:1}"
     + P + ".hz-ds-modopt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#000;border:1.5px solid #d4a017;border-radius:12px;padding:12px 14px;margin:0 0 8px;cursor:pointer;font-family:inherit;color:#f2f2f2;-webkit-text-fill-color:#f2f2f2}"
     + P + ".hz-ds-modopt:hover{background:rgba(212,160,23,.12)}" + P + ".hz-ds-modopt .i{font-size:1.5rem;line-height:1}" + P + ".hz-ds-modopt .t{flex:1;display:flex;flex-direction:column;gap:2px}"
