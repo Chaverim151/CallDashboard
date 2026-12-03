@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.250"; window.M_BUILD = BUILD;
+  var BUILD = "9.251"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -21251,7 +21251,7 @@ function hzDsLoad() {
     }).catch(function() {}));
     jobs.push(C("dispRules").get().then(function(s) { HZ_DS.rules = {}; docs(s).forEach(function(r) { HZ_DS.rules[r.id] = r; }); }).catch(function() {}));
   }
-  return Promise.all(jobs).then(hzDsDraw).then(hzDsAutoBlend).catch(function(e) {
+  return Promise.all(jobs).then(hzDsDraw).then(hzDsTidyOpen).then(hzDsAutoBlend).catch(function(e) {
     var b = document.querySelector("#hz-ds-pop .hz-tl-body"); if (b) b.innerHTML = '<div class="hz-kb-empty">Couldn\'t load the schedule: ' + hzDsEsc(e.message) + (/permission/i.test(e.message) ? '<br>The database rules need publishing.' : '') + '</div>';
   });
 }
@@ -21577,6 +21577,7 @@ function hzDsByUid(uid) { return db.collection("dispShifts").where("uid", "==", 
 function hzDsWhen(a, b) { return hzDsDayLabel(hzDsYmd(a)) + " " + hzDsRange({ start: a, end: b }); }
 // save one shift (new: base = null, fields = the whole doc; changed: base = the shift, fields = the update) — blending with touching shifts
 function hzDsBlendSave(base, f) {
+  f = Object.assign({}, f, { byUid: (HZ_DS.me || {}).uid || "" });   // 12.765: the server checks THIS member's Test Mode for the open-shift WhatsApp
   var uid = f.uid != null ? f.uid : base.uid, start = f.start, end = f.end;
   return hzDsByUid(uid).then(function(all) {
     var others = all.filter(function(x) { return !base || x.id !== base.id; }), ns = start, ne = end, eat = [], grew = true;
@@ -21668,6 +21669,21 @@ function hzDsBlendRun(uid, res) {
 // overnight shifts entered the old way (22:00–00:00 + a separate 00:00–08:00 series) were never joined — the join (hzDsBlendAll) had
 // no button. Now it runs by itself, quietly, the first time a coordinator / admin opens the schedule each day: one person's series
 // that run straight into each other on the same days become one series, and touching shifts become one (never 24 h or more).
+// 12.765 (Sam: screenshot — an OPEN 07:00–07:30 sitting under MC-36's 22:00–07:30): a one-time open shift that someone's shift already
+// covers completely isn't open — hide it (cancelled + tidied, kept, never deleted). Coordinators / admins, when the schedule loads.
+function hzDsTidyOpen() {
+  if (!HZ_DS.coord || HZ_DS.tidying) return;
+  var all = (HZ_DS.shifts || []).concat(HZ_DS.open || []), seen = {}, now = Date.now(), b = db.batch(), n = 0;
+  all = all.filter(function(x) { if (seen[x.id]) return false; seen[x.id] = 1; return !x.cancelled; });
+  var taken = all.filter(function(x) { return x.uid; });
+  all.forEach(function(x) {
+    if (x.uid || x.ruleId || x.end <= now) return;
+    if (!hzDsGaps(x.start, x.end, taken).length) { b.update(db.collection("dispShifts").doc(x.id), { cancelled: true, tidied: true, updatedAt: now }); n++; }
+  });
+  if (!n) return;
+  HZ_DS.tidying = true;
+  return b.commit().then(function() { HZ_DS.tidying = false; return hzDsLoad(); }).catch(function(e) { HZ_DS.tidying = false; console.warn("hzDsTidyOpen: " + e.message); });
+}
 function hzDsAutoBlend() {
   if (!HZ_DS.coord || HZ_DS.blending) return;
   var key = "hzDsBlendDay", today = hzDsYmd(Date.now());
@@ -21695,7 +21711,7 @@ function hzDsFind(id) { return HZ_DS.shifts.concat(HZ_DS.open, HZ_DS.mine, HZ_DS
 function hzDsEdit(id) {
   var s = hzDsFind(id); if (!s) return;
   var d = hzDsYmd(s.start), rule = s.ruleId ? HZ_DS.rules[s.ruleId] : null;
-  var h = '<div class="hz-ds-note">' + hzDsDayLabel(d) + ' · ' + hzDsRange(s) + '</div>' + (rule ? hzDsScopeSeg(true, rule.id, id) : '')
+  var h = '<div class="hz-ds-note">' + hzDsDayLabel(d) + ' · ' + hzDsRange(s) + '</div>' + (rule ? hzDsScopeSeg(true, rule.id, id) + '<div class="hz-ds-note hz-ds-rinfo">🔁 Recurring: ' + hzDsEsc((rule.unit || "OPEN") + " · " + (rule.days || []).map(function(d) { return HZ_DS_DOW[d]; }).join(", ") + " " + rule.startTime + "–" + rule.endTime) + (s.edited ? ' · ✏️ this day was changed by hand' : '') + ' <small style="opacity:.5">' + hzDsEsc(id.slice(-6)) + '</small></div>' : '')   // 12.765: so a mismatch between the day and its recurring shift is visible
     + '<label class="hz-kb-l">Dispatcher<select id="ds-e-who">' + hzDsDispOptions(s.uid, true) + '</select></label>'
     + '<label class="hz-kb-l">Date the shift starts<input id="ds-e-date" type="date" value="' + d + '" onchange="hzDsHint(\'e\')"></label>'
     + '<div class="hz-ds-2"><label class="hz-kb-l">Start (24h)<input id="ds-e-st" value="' + hzDsHm(s.start) + '" maxlength="5" oninput="hzDsHint(\'e\')"></label><label class="hz-kb-l">End (24h)<input id="ds-e-en" value="' + hzDsHm(s.end) + '" maxlength="5" oninput="hzDsHint(\'e\')"></label></div><div class="hz-kb-note" id="ds-hint-e"></div>'
@@ -21725,7 +21741,7 @@ function hzDsEditSave(id) {
 function hzDsMakeOpen(id) {
   var s = hzDsFind(id); if (!s || !s.uid) return;
   if (typeof hzOk === "function" && !hzOk(arguments, this, "Make the " + hzDsDayLabel(hzDsYmd(s.start)) + " " + hzDsRange(s) + " shift open?\n" + (s.unit || s.name || "The dispatcher") + " comes off it and it shows in Open shifts for anyone to request." + (s.ruleId ? "\nOnly this day — the rest of the series stays." : ""))) return;
-  db.collection("dispShifts").doc(id).update({ uid: "", unit: "", name: "", edited: s.ruleId ? true : !!s.edited, remindedFor: [], updatedAt: Date.now(), updatedBy: (HZ_DS.me || {}).unit || "" })
+  db.collection("dispShifts").doc(id).update({ uid: "", unit: "", name: "", edited: s.ruleId ? true : !!s.edited, remindedFor: [], updatedAt: Date.now(), updatedBy: (HZ_DS.me || {}).unit || "", byUid: (HZ_DS.me || {}).uid || "" })
     .then(function() { hzDsDlgClose(); hzDsLoad(); }).catch(function(e) { hzDsMsg("Not saved: " + e.message, true); });
 }
 function hzDsCancelShift(id) {   // 12.756: no button calls this any more (shifts are never deleted — make them open instead)
@@ -21791,7 +21807,7 @@ function hzDsOpenGaps(olds, newCovers) {   // olds: [{start, end, note}] removed
   var lo = Math.min.apply(null, olds.map(function(x) { return x.start; })), hi = Math.max.apply(null, olds.map(function(x) { return x.end; }));
   return db.collection("dispShifts").where("start", ">=", lo - 86400000).get().then(function(sn) {
     var live = []; sn.forEach(function(d) { var x = Object.assign({ id: d.id }, d.data()); if (!x.cancelled && x.start <= hi && x.end >= lo) live.push(x); });
-    var covers = live.concat(newCovers || []), b = db.batch(), n = 0, me = HZ_DS.me || {}, now = Date.now();
+    var covers = live.concat(newCovers || []), b = db.batch(), n = 0, me = HZ_DS.me || {}, now = Date.now(), ob = "gap-" + now + "-" + Math.random().toString(36).slice(2, 7);   // 12.765: one WhatsApp per change
     var done = {};
     olds.forEach(function(o) { hzDsGaps(Math.max(o.start, now), o.end, covers).forEach(function(p) {
       var nb = live.filter(function(x) { return !x.uid && !done[x.id] && (x.end === p[0] || x.start === p[1]) && Math.max(x.end, p[1]) - Math.min(x.start, p[0]) < HZ_DS_MAXRUN; })[0];
@@ -21799,7 +21815,7 @@ function hzDsOpenGaps(olds, newCovers) {   // olds: [{start, end, note}] removed
         nb.start = Math.min(nb.start, p[0]); nb.end = Math.max(nb.end, p[1]); done[nb.id] = 1;
         b.update(db.collection("dispShifts").doc(nb.id), { start: nb.start, end: nb.end, edited: nb.ruleId ? true : !!nb.edited, updatedAt: now }); n++; return;
       }
-      var doc = { uid: "", unit: "", name: "", start: p[0], end: p[1], ruleId: "", edited: false, cancelled: false, note: "", remindedFor: [], createdBy: me.unit || "", updatedAt: now };
+      var doc = { uid: "", unit: "", name: "", start: p[0], end: p[1], ruleId: "", edited: false, cancelled: false, note: "", remindedFor: [], createdBy: me.unit || "", updatedAt: now, byUid: me.uid || "", openBatch: ob };
       b.set(db.collection("dispShifts").doc(), doc); covers.push(doc); n++; }); });
     return n ? b.commit().then(function() { return n; }) : n;
   });
@@ -21809,7 +21825,7 @@ function hzDsRuleStop(rid) {
   var r = HZ_DS.rules[rid]; if (!r) return;
   if (typeof hzOk === "function" && !hzOk(arguments, this, "End " + (r.unit || "this") + "'s weekly shift?\nFrom today on those days become open shifts for someone else to take. Past shifts stay.")) return;
   db.collection("dispRules").doc(rid).update({ active: false, updatedAt: Date.now() }).then(function() { return hzDsRuleFuture(rid); }).then(function(fut) {
-    var b = db.batch(), now = Date.now(); fut.forEach(function(x) { if (!x.cancelled && x.uid === r.uid) b.update(db.collection("dispShifts").doc(x.id), { uid: "", unit: "", name: "", edited: true, remindedFor: [], updatedAt: now }); }); return b.commit();   // 12.756: open, never deleted
+    var b = db.batch(), now = Date.now(), ob = "stop-" + rid + "-" + now; fut.forEach(function(x) { if (!x.cancelled && x.uid === r.uid) b.update(db.collection("dispShifts").doc(x.id), { uid: "", unit: "", name: "", edited: true, remindedFor: [], updatedAt: now, byUid: (HZ_DS.me || {}).uid || "", openBatch: ob }); }); return b.commit();   // 12.765: one WhatsApp for the lot   // 12.756: open, never deleted
   }).then(function() { hzDsDlgClose(); hzDsToast("Series stopped"); hzDsLoad(); }).catch(function(e) { hzDsToast("Not stopped: " + e.message, true); });
 }
 
@@ -21967,7 +21983,7 @@ function hzDsDecideDrop(r, rref, sref, note, by) {   // 12.641: approved cancel 
       var keep = { uid: s.uid, unit: s.unit || "", name: s.name || "", ruleId: "", edited: false, cancelled: false, note: s.note || "", splitFrom: r.shiftId, remindedFor: Array.isArray(s.remindedFor) ? s.remindedFor : [], createdBy: me.unit || "", updatedAt: Date.now() };
       if (r.start > s.start) tx.set(db.collection("dispShifts").doc(), Object.assign({}, keep, { start: s.start, end: r.start }));
       if (r.end < s.end) tx.set(db.collection("dispShifts").doc(), Object.assign({}, keep, { start: r.end, end: s.end }));
-      tx.update(sref, { uid: "", unit: "", name: "", start: r.start, end: r.end, edited: s.ruleId ? true : !!s.edited, remindedFor: [], updatedAt: Date.now(), updatedBy: me.unit || "" });
+      tx.update(sref, { byUid: (HZ_DS.me || {}).uid || "", uid: "", unit: "", name: "", start: r.start, end: r.end, edited: s.ruleId ? true : !!s.edited, remindedFor: [], updatedAt: Date.now(), updatedBy: me.unit || "" });
       tx.update(rref, { status: "approved", decisionNote: note, decidedBy: by, decidedAt: Date.now() });
     });
   }).then(function() { hzDsDlgClose(); hzDsToast("✓ Approved — that time is an open shift now"); hzDsLoad(); }).catch(function(e) { hzDsMsg(e.message, true); });
