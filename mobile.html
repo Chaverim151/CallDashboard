@@ -49,7 +49,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.267"; window.M_BUILD = BUILD;
+  var BUILD = "9.268"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -10825,7 +10825,12 @@ function hzMsgOpen(p) {
   hzMsgCss(); HZ_MSG.pop = p;
   var el = document.getElementById("hz-msg-pop");
   if (!el) { el = document.createElement("div"); el.id = "hz-msg-pop"; document.body.appendChild(el); }
-  el.style.display = "flex"; hzMsgDraw();
+  // 12.782 (Sam: "the scheduling app keeps freezing and not letting me click"): if drawing the pop-up fails it was left as a dark layer
+  // over everything with no buttons. Now: a failed draw closes it, and tapping the dark area outside the card always closes it.
+  el.style.display = "flex";
+  el.onclick = function(ev) { if (ev.target === el) hzMsgClose(); };
+  try { hzMsgDraw(); } catch (e) { console.error("hzMsgDraw", e); hzMsgClose(true); return; }
+  if (!el.querySelector("button")) { hzMsgClose(true); return; }
   try { if (typeof mPlayAlert === "function") mPlayAlert(); else if (navigator.vibrate) navigator.vibrate(200); } catch (e) {}
 }
 function hzMsgClose(silent) {
@@ -21196,6 +21201,7 @@ function hzDsNat(a, b) { return String(a || "").localeCompare(String(b || ""), u
 
 // ── open / close (a full page, like 📚 Knowledge Base) ──
 function hzDsOpen() {
+  HZ_DS.tidyDone = false;   // 12.782: the covered-open-shift tidy runs once per opening, not after every reload
   if (typeof hzTlCss === "function") hzTlCss();
   if (typeof hzKbCss === "function") hzKbCss();
   hzDsCss();
@@ -21321,7 +21327,9 @@ HZ_DS.phones = {};
 function hzDsPhone(uid) { return HZ_DS.phones[uid] || ""; }
 function hzDsShiftRow(s, acts) {
   // 12.778 (Sam: "put the time range on the top line with the number of hours in () next to it, and the name under")
-  return '<div class="hz-ds-row' + (s.uid ? '' : ' open') + '"><div class="tw"><div class="t"><b>' + hzDsRange(s) + '</b> <span class="len">(' + hzDsLen(s) + ')</span></div>'
+  // 12.782 (Sam: continuation "one line in blue, not in a box — just the previous slot and dispatcher" — see .hz-ds-cont)
+  var wrapA = acts && /hz-ds-(pill|drop|cover)/.test(acts);   // 12.782: replaces the :has() rules (heavy on iPhone)
+  return '<div class="hz-ds-row' + (s.uid ? '' : ' open') + (wrapA ? ' wrapacts' : '') + '"><div class="tw"><div class="t"><b>' + hzDsRange(s) + '</b> <span class="len">(' + hzDsLen(s) + ')</span></div>'
     + '<div class="w">' + hzDsWho(s) + (s.ruleId ? ' <span class="tag" title="Recurring">🔁</span>' : '') + (s.edited ? ' <span class="tag" title="Changed from the usual">✏️</span>' : '') + (s.note ? '<small>' + hzDsEsc(s.note) + '</small>' : '') + '</div></div>'
     + (acts ? '<div class="a">' + acts + '</div>' : '') + '</div>';
 }
@@ -21366,7 +21374,7 @@ function hzDsWeekHtml() {
     var on = list.filter(function(s) { return hzDsYmd(s.start) === d; });
     var cont = list.filter(function(s) { return hzDsYmd(s.start) < d && s.end > hzDsMs(d, "00:00"); });   // 12.628: still going after midnight
     days += '<div class="hz-ds-wcol"><div class="hz-ds-day">' + hzDsDayLabel(d) + (d === hzDsYmd(Date.now()) ? ' · Today' : '') + '</div>'
-      + cont.map(function(s) { return '<div class="hz-ds-cont"' + (HZ_DS.coord ? ' onclick="' + (s.ids && s.ids.length > 1 ? 'hzDsRunTap(\'' + s.id + '\')' : 'hzDsEdit(\'' + s.id + '\')') + '"' : '') + '>↪ 00:00 – ' + hzDsHm(s.end) + ' · ' + hzDsWho(s) + ' <small>(continues from ' + HZ_DS_DOW[hzDsDow(hzDsYmd(s.start))] + ' ' + hzDsHm(s.start) + ')</small></div>'; }).join("")
+      + cont.map(function(s) { return '<div class="hz-ds-cont"' + (HZ_DS.coord ? ' onclick="' + (s.ids && s.ids.length > 1 ? 'hzDsRunTap(\'' + s.id + '\')' : 'hzDsEdit(\'' + s.id + '\')') + '"' : '') + '>↪ ' + HZ_DS_DOW[hzDsDow(hzDsYmd(s.start))] + ' ' + hzDsHm(s.start) + ' – ' + hzDsHm(s.end) + ' · ' + hzDsWho(s) + '</div>'; }).join("")
       + (on.length ? on.map(function(s) { return HZ_DS.coord ? '<div class="hz-ds-tap" onclick="' + (s.ids && s.ids.length > 1 ? 'hzDsRunTap(\'' + s.id + '\')' : 'hzDsEdit(\'' + s.id + '\')') + '">' + hzDsShiftRow(s, '<span class="hz-ds-chev">›</span>') + '</div>' : hzDsShiftRow(s, s.ids && s.ids.length > 1 ? '' : hzDsReqBtn(s)); }).join("") : (cont.length ? '' : '<div class="hz-ds-none">No shifts</div>')) + '</div>';
   }
   // 12.755 (Sam, voice note: "previous and next at the bottom as well… I'd like to see a whole week on one page on the computer"):
@@ -21716,7 +21724,8 @@ function hzDsBlendRun(uid, res) {
 // 12.765 (Sam: screenshot — an OPEN 07:00–07:30 sitting under MC-36's 22:00–07:30): a one-time open shift that someone's shift already
 // covers completely isn't open — hide it (cancelled + tidied, kept, never deleted). Coordinators / admins, when the schedule loads.
 function hzDsTidyOpen() {
-  if (!HZ_DS.coord || HZ_DS.tidying) return;
+  if (!HZ_DS.coord || HZ_DS.tidying || HZ_DS.tidyDone) return;
+  HZ_DS.tidyDone = true;
   var now = Date.now(), seen = {}, cand = (HZ_DS.shifts || []).concat(HZ_DS.open || []).filter(function(x) { if (seen[x.id]) return false; seen[x.id] = 1; return !x.cancelled && !x.uid && !x.ruleId && x.end > now; });
   if (!cand.length) return;
   // 12.766 (Sam: "it still left one of the open shifts" — Thu Dec 10, covered by a shift from the week before it): look up every shift
@@ -22344,7 +22353,7 @@ function hzDsCss() {
     + P + ".hz-ds-tag{font-size:.8rem}"
     + P + ".hz-ds-tap{cursor:pointer}"
     + P + ".hz-ds-chev{color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1.3rem}"
-    + P + ".hz-ds-cont{font-size:.82rem;opacity:.8;border:1px dashed rgba(212,160,23,.45);border-radius:10px;padding:6px 12px;margin:0 0 6px;cursor:default}"
+    + P + ".hz-ds-cont{font-size:.86rem;color:#4da3ff !important;-webkit-text-fill-color:#4da3ff !important;padding:2px 2px;margin:0 0 6px;cursor:default;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
     + P + ".hz-ds-cont small{opacity:.75}"
     + P + ".hz-ds-none{font-size:.82rem;opacity:.55;margin:0 4px 6px}"
     + P + ".hz-ds-note{font-size:.85rem;line-height:1.5;opacity:.85;margin:0 2px 10px}"
@@ -22353,8 +22362,8 @@ function hzDsCss() {
     + P + ".hz-ds-bar{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 6px}"
     + P + ".hz-ds-kind{font-weight:700;color:#d4a017;-webkit-text-fill-color:#d4a017;margin:2px 0}"
     + P + ".hz-ds-drop{white-space:nowrap}"
-    + P + ".hz-ds-row:has(.hz-ds-pill){flex-wrap:wrap}" + P + ".hz-ds-row:has(.hz-ds-pill) .a{flex-basis:100%;justify-content:flex-start;flex-wrap:wrap}" + P + ".hz-ds-row .a .hz-ds-pill{max-width:100%;overflow:hidden;text-overflow:ellipsis}"   // 12.753 (Sam: the "🤝 MC-705 · waiting for them" pill sat on top of the name) — own line, like ✏️ Modify shift
-    + P + ".hz-ds-cover{white-space:nowrap}" + P + ".hz-ds-row:has(.hz-ds-cover){flex-wrap:wrap}" + P + ".hz-ds-row:has(.hz-ds-cover) .a{flex-basis:100%;justify-content:flex-start;flex-wrap:wrap}"
+    + P + ".hz-ds-row.wrapacts{flex-wrap:wrap}" + P + ".hz-ds-row.wrapacts .a{flex-basis:100%;justify-content:flex-start;flex-wrap:wrap}" + P + ".hz-ds-row .a .hz-ds-pill{max-width:100%;overflow:hidden;text-overflow:ellipsis}"   // 12.753 (Sam: the "🤝 MC-705 · waiting for them" pill sat on top of the name) — own line, like ✏️ Modify shift
+    + P + ".hz-ds-cover{white-space:nowrap}" + P + ".hz-ds-row.wrapacts{flex-wrap:wrap}" + P + ".hz-ds-row.wrapacts .a{flex-basis:100%;justify-content:flex-start;flex-wrap:wrap}"
     // 12.757 (Sam: "revert schedule design, just move the buttons previous next") — the one-column-per-day computer layout (12.755) is gone
     + P + ".hz-ds-weeknav-b{margin-top:14px}"
     + P + ".hz-ds-edbox{display:flex;gap:10px;align-items:flex-start;border:1.5px solid #d4a017;border-radius:10px;padding:10px 12px;margin:10px 0 0;font-size:.85rem;line-height:1.45;cursor:pointer}" + P + ".hz-ds-edbox input{width:20px;height:20px;margin-top:2px;accent-color:#d4a017;flex:none}"
@@ -22383,7 +22392,7 @@ function hzDsCss() {
     + P + ".hz-ds-no{background:#c62828 !important;color:#fff !important;-webkit-text-fill-color:#fff !important;border:0 !important;border-radius:10px;padding:9px 16px;font-weight:800;cursor:pointer;font-family:inherit}"
     + P + "select.hz-ds-who{width:100%;display:flex !important;align-items:center;justify-content:space-between;gap:8px;min-height:48px;background:#000 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;border:2px solid #d4a017 !important;border-radius:10px !important;padding:0 12px !important;font-weight:700;font-size:1rem;margin-top:4px;white-space:nowrap}" + P + "select.hz-ds-who option{background:#000;color:#d4a017}" + P + "select.hz-ds-who::picker-icon{color:#d4a017;margin-left:auto}"
     + P + ".hz-ds-calrow{display:flex;gap:10px;justify-content:space-between;padding:7px 0;border-bottom:1px solid rgba(212,160,23,.2)}" + P + ".hz-ds-calrow span{text-align:right;opacity:.9}"
-    + "@media (max-width:520px){" + P + ".hz-ds-row:has(.hz-ds-drop){flex-wrap:wrap}" + P + ".hz-ds-row:has(.hz-ds-drop) .a{flex-basis:100%;justify-content:flex-start}}"
+    + "@media (max-width:520px){" + P + ".hz-ds-row.wrapacts{flex-wrap:wrap}" + P + ".hz-ds-row.wrapacts .a{flex-basis:100%;justify-content:flex-start}}"
     + P + ".hz-ds-pill{font-size:.75rem;border:1px solid #d4a017;border-radius:999px;padding:3px 9px;color:#d4a017;-webkit-text-fill-color:#d4a017;white-space:nowrap}"
     + P + ".hz-ds-req{padding:7px 12px;font-size:.82rem}"
     + P + ".hz-ds-weeknav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px}"
