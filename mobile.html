@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.251"; window.M_BUILD = BUILD;
+  var BUILD = "9.252"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -21673,16 +21673,19 @@ function hzDsBlendRun(uid, res) {
 // covers completely isn't open — hide it (cancelled + tidied, kept, never deleted). Coordinators / admins, when the schedule loads.
 function hzDsTidyOpen() {
   if (!HZ_DS.coord || HZ_DS.tidying) return;
-  var all = (HZ_DS.shifts || []).concat(HZ_DS.open || []), seen = {}, now = Date.now(), b = db.batch(), n = 0;
-  all = all.filter(function(x) { if (seen[x.id]) return false; seen[x.id] = 1; return !x.cancelled; });
-  var taken = all.filter(function(x) { return x.uid; });
-  all.forEach(function(x) {
-    if (x.uid || x.ruleId || x.end <= now) return;
-    if (!hzDsGaps(x.start, x.end, taken).length) { b.update(db.collection("dispShifts").doc(x.id), { cancelled: true, tidied: true, updatedAt: now }); n++; }
-  });
-  if (!n) return;
+  var now = Date.now(), seen = {}, cand = (HZ_DS.shifts || []).concat(HZ_DS.open || []).filter(function(x) { if (seen[x.id]) return false; seen[x.id] = 1; return !x.cancelled && !x.uid && !x.ruleId && x.end > now; });
+  if (!cand.length) return;
+  // 12.766 (Sam: "it still left one of the open shifts" — Thu Dec 10, covered by a shift from the week before it): look up every shift
+  // around the open ones, not just the week on screen
+  var lo = Math.min.apply(null, cand.map(function(x) { return x.start; })), hi = Math.max.apply(null, cand.map(function(x) { return x.end; }));
   HZ_DS.tidying = true;
-  return b.commit().then(function() { HZ_DS.tidying = false; return hzDsLoad(); }).catch(function(e) { HZ_DS.tidying = false; console.warn("hzDsTidyOpen: " + e.message); });
+  return db.collection("dispShifts").where("start", ">=", lo - 86400000).get().then(function(sn) {
+    var taken = []; sn.forEach(function(d) { var x = d.data(); if (!x.cancelled && x.uid && x.start < hi && x.end > lo) taken.push(x); });
+    var b = db.batch(), n = 0;
+    cand.forEach(function(x) { if (!hzDsGaps(x.start, x.end, taken).length) { b.update(db.collection("dispShifts").doc(x.id), { cancelled: true, tidied: true, updatedAt: now }); n++; } });
+    if (!n) { HZ_DS.tidying = false; return; }
+    return b.commit().then(function() { HZ_DS.tidying = false; return hzDsLoad(); });
+  }).catch(function(e) { HZ_DS.tidying = false; console.warn("hzDsTidyOpen: " + e.message); });
 }
 function hzDsAutoBlend() {
   if (!HZ_DS.coord || HZ_DS.blending) return;
