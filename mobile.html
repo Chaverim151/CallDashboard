@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.278"; window.M_BUILD = BUILD;
+  var BUILD = "9.279"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -14198,6 +14198,30 @@ function mCloseAllSheets() {
   window.addEventListener("focus", function () { check(false); });
   window.addEventListener("pageshow", function () { check(false); });
   window.hzCheckForUpdate = function () { check(true); };
+  // 12.793 (Sam: "when I push an update the bar doesn't always show for some users"): a second, instant signal.
+  // The check above asks GitHub for the start of the file, which some phones miss (asleep, flaky network, cached answers).
+  // Now, when an admin opens a new version, the app records it in appdata/appVersion; every signed-in app listens to
+  // that document and shows the bar the moment it changes — no waiting for a check, works while the app is open.
+  var key = isPhone ? "mobile" : "desktop", vUnsub = null, vData = null;
+  function vAdmin() { try { return typeof hzDvAdmin === "function" && hzDvAdmin(); } catch (e) { return false; } }
+  function vRecord() {   // an admin running a newer version than the one on record writes it down
+    if (!vData || !mine || !vAdmin()) return;
+    var rec = vData[key] || "";
+    if (!rec || newer(mine, rec)) { var o = {}; o[key] = mine; o[key + "At"] = new Date().toISOString();
+      try { db.collection("appdata").doc("appVersion").set(o, { merge: true }).catch(function () {}); } catch (e) {} }
+  }
+  function vListen() {
+    try {
+      if (vUnsub || typeof db === "undefined" || typeof firebase === "undefined" || !firebase.auth().currentUser) return;
+      vUnsub = db.collection("appdata").doc("appVersion").onSnapshot(function (s) {
+        vData = s.exists ? s.data() : {};
+        var v = vData[key];
+        if (v && mine && newer(v, mine)) show(v);
+        vRecord();
+      }, function () { vUnsub = null; });
+    } catch (e) { vUnsub = null; }
+  }
+  setInterval(function () { vListen(); vRecord(); }, 5000);
 })();
 </script>
 <script>
