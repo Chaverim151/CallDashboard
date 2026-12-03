@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.275"; window.M_BUILD = BUILD;
+  var BUILD = "9.277"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -6484,15 +6484,16 @@ function mRenderRigStatus() {
       v._restoring = true;
       db.collection("vehicles").doc(v.docId).set({ serviceStatus: "in", outUntil: null, outReason: "", statusBy: "auto", statusByUid: null, statusAt: new Date().toISOString() }, { merge: true }).catch(function() {});
     }
-    var pill = st.s === "out" ? '<span class="m-rig-pill m-rig-out" style="background:#c62828 !important;color:#ffffff !important;-webkit-text-fill-color:#ffffff;border-color:#c62828 !important">Out of service</span>' : st.s === "busy" ? '<span class="m-rig-pill m-rig-busy">On a call</span>' : '<span class="m-rig-pill m-rig-in" style="background:#34c759 !important;color:#000000 !important;-webkit-text-fill-color:#000000;border-color:#34c759 !important">Available</span>';
+    var pill = st.s === "out" ? '<span class="m-rig-pill m-rig-out" style="background:#c62828 !important;color:#ffffff !important;-webkit-text-fill-color:#ffffff;border-color:#c62828 !important;white-space:normal !important;line-height:1.25">' + (v.outUntil ? 'Out · Expected back ' + rigEsc(rigWhen(v.outUntil)) : 'Out until further notice') + '</span>' : st.s === "busy" ? '<span class="m-rig-pill m-rig-busy">On a call</span>' : '<span class="m-rig-pill m-rig-in" style="background:#34c759 !important;color:#000000 !important;-webkit-text-fill-color:#000000;border-color:#34c759 !important">Available</span>';
     var sub = "";
     if (st.s === "out") {
+      // 12.791 (Sam: "Back… Until further notice" read oddly — combine it): the red bar says "Out until further notice"
+      // or "Out · Expected back Dec 5th, 08:00"; the separate Back line is gone
       sub = '<div class="m-rig-oos">' +
         '<div><span class="k">Reason</span> ' + (v.outReason ? rigEsc(v.outReason) : '<i>none given</i>') + '</div>' +
         '<div><span class="k">Taken out by</span> <b>' + (v.oosBy ? rigEsc(v.oosBy) : "unknown") + '</b>' + (v.oosAt ? ' · ' + rigEsc(rigWhen(v.oosAt)) : '') +
           (v.oosRecordedBy && v.oosRecordedBy !== v.oosBy ? ' <span style="color:var(--gray)">(entered by ' + rigEsc(v.oosRecordedBy) + ')</span>' : '') + '</div>' +
-        '<div><span class="k">Back</span> ' + (v.outUntil ? rigEsc(rigWhen(v.outUntil)) : "Until further notice") + '</div>' +
-        (v.outNotes ? '<div><span class="k">Notes</span> <span style="white-space:pre-wrap">' + rigEsc(v.outNotes) + '</span></div>' : '') +
+                (v.outNotes ? '<div><span class="k">Notes</span> <span style="white-space:pre-wrap">' + rigEsc(v.outNotes) + '</span></div>' : '') +
       '</div>';
     } else if (st.s === "busy") {
       var where = mPoiName(st.call.address) || (mCleanAddress(st.call.address) || "").split(",")[0];
@@ -15140,17 +15141,21 @@ function hzDvOpen() {
   hzDvApply();   // 12.217: make sure the live feed is connected
   // 12.159 (Sam): check the feed now (the server skips it if the last check is under 30 s old)
   var d = HZ_DV.data, age = d && d.checkedAt ? Date.now() - new Date(d.checkedAt).getTime() : Infinity;
-  if (age > 30000) hzDvCheck();
+  // 12.790 (Sam: "every time I go to this page it takes 5-10 sec to load and freezes, because it refreshes on landing"):
+  // the page shows what it already has straight away. The server reads the feed every 5 min, so it only asks for a check
+  // when the data is over 10 minutes old — quietly, in the background (no "Checking…", nothing blocked). Refresh still checks now.
+  if (age > 10 * 60000) hzDvCheck(true);
   var o = document.getElementById("hz-dv-pop"); if (!o) { o = document.createElement("div"); o.id = "hz-dv-pop"; document.body.appendChild(o); }
   o.onclick = function(e) { if (e.target === o) hzDvClose(); };
   hzDvLocate(); hzDvLoadPlaces();   // 12.183
   if (!HZ_DV.hist && typeof mNav !== "undefined" && typeof mNavState === "function" && mNav.stack && mNav.stack.length) { try { history.pushState(Object.assign({}, mNavState(), { hzOv: "dv" }), ""); HZ_DV.hist = true; } catch (x) {} }   // 12.177
-  hzDvDraw();
+  hzDvDrawNow();
 }
 // 12.160 (Sam): 🔄 Refresh button — asks the server to read the feed now
-function hzDvCheck() {
+function hzDvCheck(quiet) {
+  if (HZ_DV.busy && HZ_DV.quiet && !quiet) { HZ_DV.quiet = false; if (HZ_DV.open) hzDvDraw(); return; }   // 12.790: Refresh tapped during the quiet check — just show it
   if (!HZ_DV.busy) {
-    HZ_DV.busy = true;
+    HZ_DV.busy = true; HZ_DV.quiet = !!quiet;
     var rel = typeof hzRelay === "function" ? hzRelay : (typeof mRelay === "function" ? mRelay : null);
     HZ_DV.err = ""; HZ_DV.fresh = false;
     if (rel) rel("divertStatusNow", {}).then(function(r){ HZ_DV.busy = false; HZ_DV.err = r && r.ok === false ? r.error : ""; HZ_DV.fresh = !!(r && r.fresh); if (HZ_DV.open) hzDvDraw(); })
@@ -15164,7 +15169,13 @@ function hzDvClose(fromBack) {
   // 12.177: undo the Back step it added (phone Back key closes it instead of leaving the app)
   if (HZ_DV.hist) { HZ_DV.hist = false; if (!fromBack && history.state && history.state.hzOv === "dv" && typeof mNav !== "undefined") { mNav.skipPop++; history.back(); } }
 }
+// 12.790: updates arrive in bursts (feed, your location, travel times, places) — they share one redraw instead of one each
 function hzDvDraw() {
+  if (HZ_DV.drawT) return;
+  HZ_DV.drawT = setTimeout(function() { HZ_DV.drawT = 0; hzDvDrawNow(); }, 80);
+}
+function hzDvDrawNow() {
+  var BZ = HZ_DV.busy && !HZ_DV.quiet;   // 12.790: a quiet background check shows nothing
   var o = document.getElementById("hz-dv-pop"); if (!o) return;
   var d = HZ_DV.data, when = d && d.checkedAt ? new Date(d.checkedAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
   var stale = d && d.checkedAt && (Date.now() - new Date(d.checkedAt).getTime() > 20 * 60000);
@@ -15194,18 +15205,18 @@ function hzDvDraw() {
   }).join("");
   // 12.210 (Sam): the check status and "Checked … · state updated …" live inside the Refresh box, in gold
   var busy = HZ_DV.err ? '<div class="hz-dv-warn" style="margin-bottom:8px">Couldn\'t check just now: ' + hzDvEsc(HZ_DV.err) + '</div>' : '';
-  var rfInfo = (HZ_DV.busy ? '<i>Checking the NJ divert feed now…</i>' : HZ_DV.fresh ? '<i>✓ Already up to date — checked in the last 30 seconds</i>' : '')
+  var rfInfo = (BZ ? '<i>Checking the NJ divert feed now…</i>' : HZ_DV.fresh ? '<i>✓ Already up to date — checked in the last 30 seconds</i>' : '')
     + (d && d.hospitals ? '<i' + (stale ? ' class="old"' : '') + '>' + (stale ? '⚠️ Last checked ' : 'Checked ') + hzDvEsc(when) + (stale ? ' — may be out of date' : '') + (d.feedUpdated ? ' · state updated ' + hzDvEsc(new Date(d.feedUpdated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) : '') + '</i>' : '');
   // 12.306 (Sam: the page flickered on every refresh): keep the title's name and size and the scroll position across redraws
   var oT = o.querySelector(".hz-dv-ttl"), oFs = oT ? oT.style.fontSize : "", oWs = oT ? oT.style.whiteSpace : "", oSc = o.querySelector(".hz-dv-body"), oTop = oSc ? oSc.scrollTop : 0, oBox = o.querySelector(".hz-dv-box"), oBoxTop = oBox ? oBox.scrollTop : 0;
   var subFs = (o.querySelector(".hz-dv-sub") || {}).style ? o.querySelector(".hz-dv-sub").style.fontSize : "";
   var ttl = typeof hzTileName === "function" ? hzTileName("diverts") : "Hospital Status";
-  o.innerHTML = '<div class="hz-dv-box" role="dialog" aria-label="' + hzDvEsc(ttl) + '"><div class="hz-dv-top"><button class="hz-pop-back" onclick="hzDvClose()">← Back</button><b class="hz-dv-ttl"' + (oFs ? ' style="font-size:' + oFs + ' !important;white-space:' + (oWs || "nowrap") + ' !important"' : '') + '>' + hzDvEsc(ttl) + '</b></div>'
+  var html = '<div class="hz-dv-box" role="dialog" aria-label="' + hzDvEsc(ttl) + '"><div class="hz-dv-top"><button class="hz-pop-back" onclick="hzDvClose()">← Back</button><b class="hz-dv-ttl"' + (oFs ? ' style="font-size:' + oFs + ' !important;white-space:' + (oWs || "nowrap") + ' !important"' : '') + '>' + hzDvEsc(ttl) + '</b></div>'
     // 12.207 (Sam): Refresh is a bubble under the header, centered — black, gold border, gold "Refresh", red "auto-updates every 5 min"
-    + '<div class="hz-dv-rfrow"><button class="hz-dv-rf2" onclick="hzDvCheck()"' + (HZ_DV.busy ? ' disabled' : '') + '><b>' + (HZ_DV.busy ? 'Checking…' : 'Refresh') + '</b><small>auto-updates every 5 min</small>' + rfInfo + '</button></div>'
+    + '<div class="hz-dv-rfrow"><button class="hz-dv-rf2" onclick="hzDvCheck()"' + (BZ ? ' disabled' : '') + '><b>' + (BZ ? 'Checking…' : 'Refresh') + '</b><small>auto-updates every 5 min</small>' + rfInfo + '</button></div>'
     + '<div class="hz-dv-body">'
     + busy
-    + (!d || !d.hospitals ? (HZ_DV.busy ? '' : '<div class="hz-dv-warn">No statuses yet — the server reads the NJ divert feed every 5 minutes. Until then, check the official page.</div>')
+    + (!d || !d.hospitals ? (BZ ? '' : '<div class="hz-dv-warn">No statuses yet — the server reads the NJ divert feed every 5 minutes. Until then, check the official page.</div>')
           : '')
     + (d && d.lastError && stale ? '<div class="hz-dv-warn" style="margin-top:8px">Last check failed: ' + hzDvEsc(d.lastError) + '</div>' : '')
     + '<div class="hz-dv-sub">Middlesex County hospitals</div>'
@@ -15213,6 +15224,8 @@ function hzDvDraw() {
     + '<div class="hz-dv-tapmsg">Tap 🧭 Navigate on a hospital for directions.</div>'
     + rows
     + '<a class="hz-dv-link" href="https://njdivert.juvare.com/" target="_blank">Open statewide hospital status page</a></div></div>';
+  if (html === o.__hzDvLast) return;   // 12.790: nothing changed — don't rebuild the page
+  o.__hzDvLast = html; o.innerHTML = html;
   (function() { var nS = o.querySelector(".hz-dv-body"), nB = o.querySelector(".hz-dv-box"); if (nS && oTop) nS.scrollTop = oTop; if (nB && oBoxTop) nB.scrollTop = oBoxTop;
     if (subFs) o.querySelectorAll(".hz-dv-sub").forEach(function(e) { e.style.setProperty("font-size", subFs, "important"); });
     if (typeof hzFitTitles === "function") try { hzFitTitles(); } catch (e) {} })();   // 12.306: sized before the screen paints
