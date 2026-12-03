@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.766">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.767">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -2806,7 +2806,7 @@ html[data-theme="basic"] .hz-tka-sel{color:#8a680f !important}</style>
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.766</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">· v12.767</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -22007,7 +22007,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.766";
+var DESKTOP_VERSION = "12.767";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -38481,11 +38481,19 @@ function hzDsMineHtml() {
 function hzDsOpenHtml() {
   if (!HZ_DS.open.length) return '<div class="hz-kb-empty">No open shifts in the next 14 days.</div>';
   var mineReq = {}; HZ_DS.myReqs.forEach(function(r) { if (r.status === "pending") mineReq[r.shiftId] = r; });
-  return '<div class="hz-ds-note">Open shifts in the next 14 days. Tap 🙋 to ask for the whole shift or part of it — a dispatch coordinator approves it.</div>' + hzDsByDay(HZ_DS.open, function(s) {
-    return hzDsReqBtn(s)
-      + (HZ_DS.coord ? '<button class="hz-kb-sm" title="Change" onclick="hzDsEdit(\'' + s.id + '\')">✏️</button>' : '');
-  });
+  // 12.767 (Sam: "it shows 2 open shifts, not one recurring shift"): the same weekday + times week after week = ONE recurring open shift
+  var groups = {}, order = [];
+  HZ_DS.open.forEach(function(x) { var k = hzDsWkey(x); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(x); });
+  var singles = [], rec = [];
+  order.forEach(function(k) { if (groups[k].length > 1) rec.push(groups[k]); else singles.push(groups[k][0]); });
+  HZ_DS.openGroups = {}; rec.forEach(function(g) { HZ_DS.openGroups[g[0].id] = g; });
+  var acts = function(s) { return hzDsReqBtn(s) + (HZ_DS.coord ? '<button class="hz-kb-sm" title="Change" onclick="hzDsEdit(\'' + s.id + '\')">✏️</button>' : ''); };
+  return '<div class="hz-ds-note">Open shifts in the next 14 days. Tap 🙋 to ask for the whole shift or part of it — a dispatch coordinator approves it.</div>'
+    + (rec.length ? '<div class="hz-ds-day">🔁 Recurring open shifts</div>' + rec.map(function(g) { var f = g[0];
+        return '<div class="hz-ds-row open"><div class="t"><b>Every ' + HZ_DS_DOW[hzDsDow(hzDsYmd(f.start))] + ' ' + hzDsRange(f) + '</b><small>' + hzDsLen(f) + ' · repeats every week</small></div><div class="w">OPEN <small>Next: ' + g.slice(0, 3).map(function(x) { return hzDsDayLabel(hzDsYmd(x.start)).slice(4); }).join(', ') + '</small></div><div class="a">' + acts(f) + '</div></div>'; }).join("") : '')
+    + hzDsByDay(singles, acts);
 }
+function hzDsWkey(x) { return hzDsDow(hzDsYmd(x.start)) + "|" + hzDsHm(x.start) + "|" + hzDsHm(x.end); }
 function hzDsWeekHtml() {
   var ws = hzDsWeekStart(HZ_DS.week), we = hzDsAddDays(ws, 6), today = hzDsYmd(Date.now()), now = Date.now();
   var first = ws < today ? today : ws;   // 12.644 (Sam: "make the past drop off"): days before today and finished shifts are not shown
@@ -38650,7 +38658,7 @@ function hzDsDropForm(id) {
     + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Close</button><button class="hz-kb-btn go" id="ds-q-send" onclick="hzDsReqSend(\'' + id + '\')">Send request</button></div>';
   hzDsDlg("↩️ Drop shift", h);
 }
-function hzDsWeek(d) { HZ_DS.week = d === 0 ? 0 : Math.max(0, HZ_DS.week + d); hzDsLoad(); }   // 12.644: no going back before this week
+function hzDsWeek(d) { HZ_DS.week = d === 0 ? 0 : Math.max(0, HZ_DS.week + d); var top = function() { var b = document.querySelector("#hz-ds-pop .hz-tl-body"); if (b) b.scrollTop = 0; }; top(); var p = hzDsLoad(); if (p && p.then) p.then(top); }   // 12.767 (Sam: "when I click Next it should go to the top of the next page")   // 12.644: no going back before this week
 function hzDsReqHtml() {
   var list = HZ_DS.coord ? HZ_DS.reqs : HZ_DS.myReqs, asks = hzDsCoverAsksHtml();
   if (!list.length) return asks + '<div class="hz-kb-empty">' + (HZ_DS.coord ? "No requests waiting." : "You have no requests.") + '</div>';
@@ -38659,8 +38667,8 @@ function hzDsReqHtml() {
   return asks + list.map(function(r) {
     var stTxt = r.kind === "cover" || r.kind === "trade" ? (r.status === "awaiting" ? "⏳ Waiting for " + hzDsEsc(r.coverUnit || "them") + " to accept" : r.status === "pending" ? "⏳ " + hzDsEsc(r.coverUnit || "They") + " accepted · waiting for approval" : r.status === "declined" ? "❌ " + hzDsEsc(r.coverUnit || "They") + " declined" : (st[r.status] || r.status)) : (st[r.status] || r.status);
     return '<div class="hz-ds-rq"><div class="h"><b>' + hzDsEsc((r.unit || "") + " " + (r.name || "")) + '</b><span>' + stTxt + '</span></div>'
-      + '<div class="hz-ds-kind">' + (r.kind === "trade" ? "🔁 Trade with " + cw(r) + '</div><div>' + hzDsEsc(r.unit || "") + ' gives: ' + hzDsWhen(r.start, r.end) + '</div><div>' + hzDsEsc(r.coverUnit || "") + ' gives: ' + hzDsWhen(r.theirStart, r.theirEnd) : r.kind === "cover" ? "🤝 Asks " + cw(r) + " to cover their shift" : r.kind === "drop" ? "↩️ Asks to drop their shift" : "🙋 Asks for an open shift") + '</div>'   // 12.641 / 12.746
-      + (r.kind === "trade" ? '' : '<div>' + hzDsDayLabel(hzDsYmd(r.start)) + ' · ' + hzDsHm(r.start) + '–' + hzDsHm(r.end) + (r.full ? ' (the whole shift)' : ' (part of the shift)') + '</div>')
+      + '<div class="hz-ds-kind">' + (r.kind === "trade" ? "🔁 Trade with " + cw(r) + '</div><div>' + hzDsEsc(r.unit || "") + ' gives: ' + hzDsWhen(r.start, r.end) + '</div><div>' + hzDsEsc(r.coverUnit || "") + ' gives: ' + hzDsWhen(r.theirStart, r.theirEnd) : r.kind === "cover" ? "🤝 Asks " + cw(r) + " to cover their shift" : r.kind === "drop" ? "↩️ Asks to drop their shift" : r.repeat ? "🙋 Asks for the open shift EVERY " + HZ_DS_DOW[r.repeatDow] + " " + hzDsEsc(r.repeatSt + "–" + r.repeatEn) + " (recurring)" : "🙋 Asks for an open shift") + '</div>'   // 12.641 / 12.746
+      + (r.kind === "trade" ? '' : r.repeat ? '<div>Starting ' + hzDsDayLabel(hzDsYmd(r.start)) + (r.approvedCount ? ' · ' + r.approvedCount + ' weeks' : '') + '</div>' : '<div>' + hzDsDayLabel(hzDsYmd(r.start)) + ' · ' + hzDsHm(r.start) + '–' + hzDsHm(r.end) + (r.full ? ' (the whole shift)' : ' (part of the shift)') + '</div>')
       + (r.note ? '<div class="nt">“' + hzDsEsc(r.note) + '”</div>' : '') + (r.decisionNote ? '<div class="nt">Coordinator: “' + hzDsEsc(r.decisionNote) + '”' + (r.decidedBy ? ' — ' + hzDsEsc(r.decidedBy) : '') + '</div>' : '')
       + (HZ_DS.coord && r.status === "pending" ? '<div class="hz-kb-bar" style="margin:8px 0 0"><button class="hz-kb-btn go" onclick="hzDsDecideForm(\'' + r.id + '\')">Approve / deny…</button></div>' : '')
       + (!HZ_DS.coord && (r.status === "pending" || r.status === "awaiting") ? '<div class="hz-kb-bar" style="margin:8px 0 0"><button class="hz-kb-btn" onclick="hzDsReqCancel(\'' + r.id + '\')">Cancel my request</button></div>' : '')
@@ -39010,10 +39018,18 @@ function hzDsRuleStop(rid) {
 }
 
 // ── dispatcher: ask for an open shift (all of it or part) ──
+function hzDsReqRep(on) {   // 12.767: every week (whole shift) or just one date (whole or part)
+  HZ_DS.reqRepeat = on; ["rep", "one"].forEach(function(k, i) { var b = document.getElementById("ds-q-" + k); if (b) b.classList.toggle("on", on ? i === 0 : i === 1); });
+  var sg = document.getElementById("ds-q-seg"); if (sg) sg.style.display = on ? "none" : "";
+  if (on) hzDsReqPart(false);
+}
 function hzDsReqForm(id) {
   var s = hzDsFind(id); if (!s) return;
-  var h = '<div class="hz-ds-note">' + hzDsDayLabel(hzDsYmd(s.start)) + ' · open ' + hzDsRange(s) + ' (' + hzDsLen(s) + ')</div>'
-    + '<div class="hz-kb-seg"><button type="button" id="ds-q-full" class="on" onclick="hzDsReqPart(false)">The whole shift</button><button type="button" id="ds-q-part" onclick="hzDsReqPart(true)">Part of it</button></div>'
+  var grp = (HZ_DS.openGroups || {})[id]; HZ_DS.reqRepeat = !!grp;
+  var h = (grp ? '<div class="hz-ds-note">🔁 Open every ' + HZ_DS_DOW[hzDsDow(hzDsYmd(s.start))] + ' ' + hzDsRange(s) + ' (' + hzDsLen(s) + ')</div>'
+      + '<div class="hz-kb-seg hz-ds-scope"><button type="button" id="ds-q-rep" class="on" onclick="hzDsReqRep(true)">🔁 Every week</button><button type="button" id="ds-q-one" onclick="hzDsReqRep(false)">Just ' + hzDsDayLabel(hzDsYmd(s.start)) + '</button></div>'
+      : '<div class="hz-ds-note">' + hzDsDayLabel(hzDsYmd(s.start)) + ' · open ' + hzDsRange(s) + ' (' + hzDsLen(s) + ')</div>')
+    + '<div class="hz-kb-seg" id="ds-q-seg"' + (grp ? ' style="display:none"' : '') + '><button type="button" id="ds-q-full" class="on" onclick="hzDsReqPart(false)">The whole shift</button><button type="button" id="ds-q-part" onclick="hzDsReqPart(true)">Part of it</button></div>'
     + '<div id="ds-q-times" style="display:none"><div class="hz-ds-2"><label class="hz-kb-l">From (24h)<input id="ds-q-st" value="' + hzDsHm(s.start) + '" maxlength="5" inputmode="numeric" oninput="hzDsReqCheck()"></label><label class="hz-kb-l">To (24h)<input id="ds-q-en" value="' + hzDsHm(s.end) + '" maxlength="5" inputmode="numeric" oninput="hzDsReqCheck()"></label></div>'
     + '<div class="hz-kb-note" id="ds-q-warn">Any time inside the open shift (' + hzDsRange(s) + ').</div></div>'
     + '<label class="hz-kb-l">Note to the coordinator (optional)<input id="ds-q-note" maxlength="300"></label>'
@@ -39068,7 +39084,9 @@ function hzDsReqSend(id) {
       .then(function() { hzDsDlgClose(); HZ_DS.tab = "req"; hzDsLoad(); }).catch(function(e) { hzDsMsg("Not sent: " + e.message, true); });
     return;
   }
-  db.collection("dispRequests").add({ kind: kind, shiftId: id, uid: me.uid, unit: me.unit, name: me.name, start: start, end: end, full: start === s.start && end === s.end, note: hzDsV("ds-q-note"), status: "pending", createdAt: Date.now() })
+  var rep = kind === "take" && HZ_DS.reqRepeat && (HZ_DS.openGroups || {})[id];   // 12.767: every week
+  db.collection("dispRequests").add(Object.assign({ kind: kind, shiftId: id, uid: me.uid, unit: me.unit, name: me.name, start: rep ? s.start : start, end: rep ? s.end : end, full: rep ? true : start === s.start && end === s.end, note: hzDsV("ds-q-note"), status: "pending", createdAt: Date.now() },
+    rep ? { repeat: true, repeatDow: hzDsDow(hzDsYmd(s.start)), repeatSt: hzDsHm(s.start), repeatEn: hzDsHm(s.end), ruleId: s.ruleId || "" } : {}))
     .then(function() { hzDsDlgClose(); hzDsToast("✓ Request sent to the dispatch coordinator"); hzDsLoad(); }).catch(function(e) { hzDsMsg("Not sent: " + e.message, true); });
 }
 function hzDsReqCancel(rid) { db.collection("dispRequests").doc(rid).update({ status: "cancelled" }).then(function() { hzDsToast("Request cancelled"); hzDsLoad(); }).catch(function(e) { hzDsToast(e.message, true); }); }
@@ -39092,7 +39110,7 @@ function hzDsDecideForm(rid) {
   var h = drop ? '<div class="hz-ds-note"><b>' + hzDsEsc(r.unit + " " + r.name) + '</b> asks to cancel ' + hzDsDayLabel(hzDsYmd(r.start)) + ' ' + hzDsHm(r.start) + '–' + hzDsHm(r.end) + (r.full ? ' (the whole shift — it becomes an open shift)' : ' (part of the shift — that part becomes open, the rest stays theirs)') + (r.note ? '<br>“' + hzDsEsc(r.note) + '”' : '') + '</div>'
     + '<label class="hz-kb-l">Note back to them (optional)<input id="ds-d-note" maxlength="300"></label>'
     + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Close</button><button class="hz-kb-sm red" style="height:auto;padding:8px 14px" onclick="hzDsDecide(\'' + rid + '\',false)">✕ Deny</button><button class="hz-kb-btn go" onclick="hzDsDecide(\'' + rid + '\',true)">✓ Approve</button></div>' :
-    '<div class="hz-ds-note"><b>' + hzDsEsc(r.unit + " " + r.name) + '</b> asks for ' + hzDsDayLabel(hzDsYmd(r.start)) + ' ' + hzDsHm(r.start) + '–' + hzDsHm(r.end) + (r.full ? ' (the whole shift)' : ' (part of the open shift — the rest stays open)') + (r.note ? '<br>“' + hzDsEsc(r.note) + '”' : '') + '</div>'
+    '<div class="hz-ds-note"><b>' + hzDsEsc(r.unit + " " + r.name) + '</b> asks for ' + (r.repeat ? 'the open shift <b>every ' + HZ_DS_DOW[r.repeatDow] + ' ' + hzDsEsc(r.repeatSt + '–' + r.repeatEn) + '</b>, starting ' + hzDsDayLabel(hzDsYmd(r.start)) + ' — approving gives them every week that is open' : hzDsDayLabel(hzDsYmd(r.start)) + ' ' + hzDsHm(r.start) + '–' + hzDsHm(r.end) + (r.full ? ' (the whole shift)' : ' (part of the open shift — the rest stays open)')) + (r.note ? '<br>“' + hzDsEsc(r.note) + '”' : '') + '</div>'
     + '<label class="hz-kb-l">Note back to them (optional)<input id="ds-d-note" maxlength="300"></label>'
     + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Cancel</button><button class="hz-kb-sm red" style="height:auto;padding:8px 14px" onclick="hzDsDecide(\'' + rid + '\',false)">✕ Deny</button><button class="hz-kb-btn go" onclick="hzDsDecide(\'' + rid + '\',true)">✓ Approve</button></div>';
   hzDsDlg(drop ? "↩️ Cancel request" : "Shift request", h);
@@ -39105,6 +39123,7 @@ function hzDsDecide(rid, ok) {
   if (r.kind === "drop") { hzDsDecideDrop(r, rref, sref, note, by); return; }
   if (r.kind === "cover") { hzDsDecideCover(r, rref, sref, note, by); return; }
   if (r.kind === "trade") { hzDsDecideTrade(r, rref, sref, note, by); return; }
+  if (r.repeat) { hzDsDecideRepeat(r, rref, note, by); return; }
   db.runTransaction(function(tx) {
     return tx.get(sref).then(function(sd) {
       if (!sd.exists) throw new Error("That shift isn't on the schedule any more.");
@@ -39117,6 +39136,20 @@ function hzDsDecide(rid, ok) {
       tx.update(rref, { status: "approved", decisionNote: note, decidedBy: by, decidedAt: Date.now() });
     });
   }).then(function() { hzDsDlgClose(); hzDsToast("✓ Approved — the shift is " + (r.unit || "theirs")); hzDsLoad(); }).catch(function(e) { hzDsMsg(e.message, true); });
+}
+// 12.767: approve "every week" → every future open shift on that weekday at those times goes to them (all 90 days, not just the 14 shown);
+// an open recurring shift (a series with no dispatcher) gets them as its dispatcher, so later weeks are theirs too
+function hzDsDecideRepeat(r, rref, note, by) {
+  var me = HZ_DS.me || {}, now = Date.now();
+  db.collection("dispShifts").where("start", ">=", now).get().then(function(sn) {
+    var hits = []; sn.forEach(function(d) { var x = Object.assign({ id: d.id }, d.data()); if (!x.cancelled && !x.uid && hzDsDow(hzDsYmd(x.start)) === r.repeatDow && hzDsHm(x.start) === r.repeatSt && hzDsHm(x.end) === r.repeatEn) hits.push(x); });
+    if (!hits.length) throw new Error("Those open shifts aren't open any more.");
+    var b = db.batch(), rule = r.ruleId ? HZ_DS.rules[r.ruleId] : null;
+    hits.forEach(function(x) { b.update(db.collection("dispShifts").doc(x.id), { uid: r.uid, unit: r.unit || "", name: r.name || "", edited: x.ruleId && !(rule && !rule.uid && x.ruleId === r.ruleId) ? true : !!x.edited, remindedFor: [], updatedAt: now, updatedBy: me.unit || "", byUid: me.uid || "" }); });
+    if (rule && !rule.uid) b.update(db.collection("dispRules").doc(r.ruleId), { uid: r.uid, unit: r.unit || "", name: r.name || "", updatedAt: now });
+    b.update(rref, { status: "approved", decisionNote: note, decidedBy: by, decidedAt: now, approvedCount: hits.length });
+    return b.commit().then(function() { return hits.length; });
+  }).then(function(n) { hzDsDlgClose(); hzDsToast("✓ Approved — " + n + " weeks are " + (r.unit || "theirs")); hzDsLoad(); }).catch(function(e) { hzDsMsg(e.message, true); });
 }
 function hzDsDecideCover(r, rref, sref, note, by) {   // 12.746: approved cover → that time goes to the covering dispatcher, any rest stays the asker's
   var me = HZ_DS.me || {};
