@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.813">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.814">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -1850,21 +1850,30 @@ function hzEqImportPlan() {
   ((HZ_EQA.st && HZ_EQA.st.exp) || []).forEach(function(e) { if (e.exp) have[e.id] = 1; });
   var resp = {}; HZ_EQA.users.forEach(function(u) { if (u.unit && hzEqIsResp(u)) resp[u.unit] = 1; });
   var names = {}; HZ_EQA.veh.forEach(function(v) { names[String(v.id).toLowerCase()] = v; names[String(v.doc).toLowerCase()] = v; });
-  var bags = HZ_EQA.veh.filter(function(v) { return v.kind === "bag" && (v.unit || v.communal); }).map(function(v) { return { doc: v.doc, id: v.id, unit: v.unit, communal: v.communal, resp: v.resp || [] }; });
-  var add = function(id, patch) { var nb = Object.assign({ doc: hzEqAdminBagId(id), id: id }, patch); bags.push(nb); names[id.toLowerCase()] = nb; plan.create.push(nb); return nb; };
+  var bags = HZ_EQA.veh.filter(function(v) { return v.kind === "bag" && (v.unit || v.communal); }).map(function(v) { return { doc: v.doc, id: v.id, unit: v.unit, communal: v.communal, resp: v.resp || [], shulName: v.shulName || "" }; });
+  // 12.814 (Sam: "creating new bags should not be forced — it should be an option"): each new bag is a tick box, off to start
+  var pick = HZ_EQA.impPick || {}; plan.offer = [];
+  var shulMap = {};
+  var add = function(id, patch) { var nb = Object.assign({ doc: hzEqAdminBagId(id), id: id }, patch); names[id.toLowerCase()] = nb; plan.offer.push(nb); if (pick[nb.doc]) { bags.push(nb); plan.create.push(nb); } return nb; };
   HZ_EQ_IMPORT.forEach(function(r) {
     if (/cabinet/i.test(r.b)) return;
-    if (/shul/i.test(r.b)) { if (!names[r.b.toLowerCase()]) add(r.b, { communal: true, resp: resp[r.u] ? [r.u] : [], unit: "" }); return; }   // 12.813: only a responder can be responsible
+    if (/shul/i.test(r.b)) {
+      // 12.814 (Sam: "do a better job of matching old bags to the new ones"): a shul bag already in the app takes the row when
+      // it's the same shul — same responsible member, the row's letters are the shul's initials ("AA" = Ahavas Achim), or a word matches
+      var m = hzEqImpShulMatch(r, bags, shulMap); if (m) { shulMap[m.doc] = r; return; }
+      if (!names[r.b.toLowerCase()]) add(r.b, { communal: true, resp: resp[r.u] ? [r.u] : [], unit: "" }); return;   // 12.813: only a responder can be responsible
+    }
     var mine = bags.filter(function(b) { return b.unit === r.u; });
-    if (/secondary/i.test(r.b)) { if (!mine.some(function(b) { return /secondary/i.test(b.id); }) && (mine.length || resp[r.u])) add(r.u + " Secondary Bag", { unit: r.u }); return; }
+    if (/secondary/i.test(r.b)) { if (!mine.some(function(b) { return /secondary/i.test(b.id); }) && mine.length < 2 && (mine.length || resp[r.u])) add(r.u + " Secondary Bag", { unit: r.u }); return; }   // 12.814: a member who already has 2 bags — his second one takes the Secondary row
     if (!mine.some(function(b) { return !/secondary/i.test(b.id); }) && resp[r.u]) { var nm = r.u + " Jump Bag", n = 2; while (names[nm.toLowerCase()]) nm = r.u + " Jump Bag " + (n++); add(nm, { unit: r.u }); }
   });
   var used = {};
   bags.forEach(function(b) {
     var row;
-    if (b.communal) row = HZ_EQ_IMPORT.filter(function(r) { return r.b.toLowerCase() === String(b.id).toLowerCase(); })[0];
+    if (b.communal) row = shulMap[b.doc] || HZ_EQ_IMPORT.filter(function(r) { return r.b.toLowerCase() === String(b.id).toLowerCase(); })[0];
     else {
-      var rows = HZ_EQ_IMPORT.filter(function(r) { return r.u === b.unit && !/shul|cabinet/i.test(r.b); }), sec = /secondary/i.test(b.id);
+      var rows = HZ_EQ_IMPORT.filter(function(r) { return r.u === b.unit && !/shul|cabinet/i.test(r.b); }), mineB = bags.filter(function(x) { return x.unit === b.unit; }).sort(function(x, y) { return String(x.id).localeCompare(String(y.id), undefined, { numeric: true }); });
+      var sec = /secondary/i.test(b.id) || (!mineB.some(function(x) { return /secondary/i.test(x.id); }) && mineB.length > 1 && mineB.indexOf(b) === 1);
       row = rows.filter(function(r) { return sec ? /secondary/i.test(r.b) : /primary/i.test(r.b); })[0] || (sec ? null : rows.filter(function(r) { return !/secondary/i.test(r.b); })[0]);
     }
     if (!row || used[row.b]) return;
@@ -1875,27 +1884,48 @@ function hzEqImportPlan() {
       if (have[id]) { plan.kept++; return; }
       n++; plan.writes.push({ id: id, doc: { target: b.doc, targetName: b.id, kind: "bag", n: item, exp: row.d[item], owners: owners, owner: owners.join(", "), setAt: Date.now(), setBy: "import", remindedFor: [] } });
     });
-    plan.bags.push({ id: b.id, from: row.b, n: n, isNew: plan.create.indexOf(b) !== -1, communal: !!b.communal });
+    if (n) plan.bags.push({ id: b.id, from: row.b, n: n, isNew: plan.create.indexOf(b) !== -1, communal: !!b.communal });
   });
   HZ_EQ_IMPORT.forEach(function(r) {
     if (used[r.b]) return;
     if (/cabinet/i.test(r.b)) plan.skipped.push(r.b + " (a vehicle)");
+    else if (plan.offer.some(function(b) { return b.unit === r.u || (b.resp || []).indexOf(r.u) !== -1 || String(b.id).toLowerCase() === r.b.toLowerCase(); })) return;   // offered as a new bag above
     else if (!bags.some(function(b) { return b.unit === r.u; })) plan.noBag.push(r.b + " (" + r.u + " isn't a responder in Users)");
     else plan.skipped.push(r.b);
   });
   return plan;
 }
+function hzEqImpShulMatch(r, bags, taken) {
+  var label = r.b.replace(/^shul\s*bag\s*[-–:]?\s*/i, "").trim(), lw = label.toLowerCase();
+  var stop = { congregation: 1, cong: 1, of: 1, the: 1, and: 1, shul: 1, synagogue: 1, "-": 1 };
+  var best = null, bestS = 0;
+  bags.forEach(function(b) {
+    if (!b.communal || taken[b.doc]) return;
+    var nm = String(b.shulName || b.id), words = nm.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(function(w) { return w && !stop[w]; });
+    var init = words.map(function(w) { return w[0]; }).join(""), sc = 0;
+    if ((b.resp || []).indexOf(r.u) !== -1) sc += 2;
+    if (lw.length <= 6 && lw === init) sc += 3;
+    if (lw.length > 2 && words.some(function(w) { return w.indexOf(lw.slice(0, 4)) === 0 || lw.indexOf(w.slice(0, 4)) === 0; })) sc += 3;
+    if (String(b.id).toLowerCase() === r.b.toLowerCase()) sc += 5;
+    if (sc > bestS) { bestS = sc; best = b; }
+  });
+  return bestS >= 2 ? best : null;
+}
 function hzEqImportStart() {
   if (!HZ_EQA.st) { hzEqAdminLoadStatus().then(hzEqImportStart); return; }
-  var p = hzEqImportPlan();
+  var p = hzEqImportPlan(), pick = HZ_EQA.impPick || {};
   var li = function(a) { return a.length ? '<ul style="margin:4px 0 8px 18px;padding:0">' + a.map(function(x) { return '<li>' + hzEqEsc(x) + '</li>'; }).join("") + '</ul>' : '<div class="hz-eqa-dim" style="margin:4px 0 8px">None</div>'; };
-  hzEqDlg("Import expiration dates", '<div class="hz-eq-note"><b>' + p.writes.length + '</b> dates go onto <b>' + p.bags.length + '</b> bags' + (p.create.length ? ', including <b>' + p.create.length + '</b> new ones' : '') + '.' + (p.kept ? ' ' + p.kept + (p.kept === 1 ? ' date already entered is' : ' dates already entered are') + ' kept as they are.' : '') + '</div>'
-    + '<div class="hz-eq-note" style="margin-top:8px"><b>New bags this creates</b></div>' + li(p.create.map(function(b) { return b.id + (b.communal ? " – shul bag, " + (b.resp.length ? b.resp.join(", ") + " responsible" : "nobody responsible yet (not a responder)") : " – " + b.unit + "'s personal bag"); }))
-    + '<div class="hz-eq-note"><b>Bags getting dates</b></div>' + li(p.bags.map(function(b) { return b.id + " ← " + b.from + " (" + b.n + ")"; }))
+  var offer = p.offer.length ? '<div class="hz-eq-note" style="margin-top:8px"><b>Create these bags too?</b> Only the ones you tick are made (and get their dates). <a href="#" onclick="event.preventDefault();hzEqImportAll(true)">Tick all</a> · <a href="#" onclick="event.preventDefault();hzEqImportAll(false)">None</a></div>'
+    + p.offer.map(function(b) { return '<label class="hz-eq-impck"><input type="checkbox"' + (pick[b.doc] ? ' checked' : '') + ' onchange="(HZ_EQA.impPick=HZ_EQA.impPick||{})[\'' + hzEqEsc(b.doc) + '\']=this.checked;hzEqImportStart()"> ' + hzEqEsc(b.id) + ' <span class="hz-eqa-dim">' + hzEqEsc(b.communal ? "shul bag – " + (b.resp.length ? b.resp.join(", ") + " responsible" : "nobody responsible (not a responder)") : b.unit + "'s personal bag") + '</span></label>'; }).join("") : '';
+  hzEqDlg("Import expiration dates", '<div class="hz-eq-impbody"><div class="hz-eq-note"><b>' + p.writes.length + '</b> dates go onto <b>' + p.bags.length + '</b> bags' + (p.create.length ? ', including <b>' + p.create.length + '</b> new ones' : '') + '.' + (p.kept ? ' ' + p.kept + (p.kept === 1 ? ' date already entered is' : ' dates already entered are') + ' kept as they are.' : '') + '</div>'
+    + offer
+    + '<div class="hz-eq-note" style="margin-top:8px"><b>Bags getting dates</b> (bag in the app ← row in your list)</div>' + li(p.bags.map(function(b) { return b.id + " ← " + b.from + " (" + b.n + ")"; }))
     + '<div class="hz-eq-note"><b>Not entered</b></div>' + li(p.noBag.concat(p.skipped))
-    + '<div class="hz-eq-note" style="opacity:.8">Expired and soon-to-expire items start getting the usual reminders.</div>',
-    p.writes.length || p.create.length ? [["Cancel", "hzEqDlgClose()", ""], ["Import", "hzEqImportGo()", "gold"]] : [["Close", "hzEqDlgClose()", ""]]);
+    + '<div class="hz-eq-note" style="opacity:.8">Expired and soon-to-expire items start getting the usual reminders.</div></div>',
+    p.writes.length || p.create.length ? [["Cancel", "hzEqDlgClose()", ""], ["Import " + p.writes.length + " dates", "hzEqImportGo()", "gold"]] : [["Close", "hzEqDlgClose()", ""]]);
+  if (!document.getElementById("hz-eq-imp-css")) { var st = document.createElement("style"); st.id = "hz-eq-imp-css"; st.textContent = "#hz-eq-dlg .hz-eq-impbody{max-height:60vh;overflow-y:auto;padding-right:4px}#hz-eq-dlg .hz-eq-impck{display:flex;gap:8px;align-items:center;padding:4px 0;color:#fff;-webkit-text-fill-color:#fff}#hz-eq-dlg .hz-eq-impbody a{color:#d4a017;-webkit-text-fill-color:#d4a017}"; document.head.appendChild(st); }
 }
+function hzEqImportAll(on) { var p = hzEqImportPlan(); HZ_EQA.impPick = {}; if (on) p.offer.forEach(function(b) { HZ_EQA.impPick[b.doc] = true; }); hzEqImportStart(); }
 function hzEqImportGo() {
   var p = hzEqImportPlan(), me = (typeof hzMe !== "undefined" && hzMe) ? hzMe : {}, ops = [];
   p.create.forEach(function(b) { ops.push({ ref: db.collection("vehicles").doc(b.doc), doc: b.communal ? { id: b.id, type: "jumpbag", communal: true, resp: b.resp, unit: "", assignedTo: null } : { id: b.id, type: "jumpbag", unit: b.unit, assignedTo: null } }); });
@@ -2991,7 +3021,7 @@ html[data-theme="basic"] .hz-tka-sel{color:#8a680f !important}</style>
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.813</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.814</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -22191,7 +22221,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.813";
+var DESKTOP_VERSION = "12.814";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -38075,6 +38105,22 @@ function hzEqCss() {
     + P + ".hz-eqa-shulman input{padding:8px 10px;border-radius:7px;border:1.5px solid #d4a017;background:#000;color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:.92rem}"
     + P + ".hz-eqa-shulmanb{display:flex;gap:8px;justify-content:flex-end}"
     + P + ".hz-eqa-shulmanl{font-size:.82rem;color:#b8860b;-webkit-text-fill-color:#b8860b;text-decoration:underline;justify-self:start}"
+    + P + ".hz-eqa-shullist{display:flex;flex-direction:column;gap:10px;margin-top:12px}"
+    + P + ".hz-eqa-shulcard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 200px;gap:16px;align-items:center;border:1px solid rgba(212,160,23,.45);border-radius:12px;padding:12px 14px}"
+    + P + ".hz-eqa-shulcard .sc-place{display:flex;flex-direction:column;gap:3px;min-width:0}"
+    + P + ".hz-eqa-shulcard .sc-place b{font-size:1rem;line-height:1.25}"
+    + P + ".hz-eqa-shulcard .sc-place small{font-size:.82rem;opacity:.8;line-height:1.35}"
+    + P + ".hz-eqa-shulcard .sc-who{display:flex;flex-direction:column;gap:5px;min-width:0}"
+    + P + ".hz-eqa-shulcard .sc-l{font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.7}"
+    + P + ".hz-eqa-shulcard .sc-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}"
+    + P + ".hz-eqa-shulcard .sc-add{width:auto;max-width:200px;padding:5px 8px;border-radius:999px;font-size:.82rem}"
+    + P + ".hz-eqa-shulcard .sc-act{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}"
+    + P + ".hz-eqa-warn{color:#e53935;-webkit-text-fill-color:#e53935;font-weight:600}"
+    + "@media (max-width:900px){" + P + ".hz-eqa-shulcard{grid-template-columns:1fr}" + P + ".hz-eqa-shulcard .sc-act{justify-content:flex-start}}"
+    + P + ".hz-eqa-addrwrap{position:relative;display:block}"
+    + P + ".hz-eqa-addrwrap input{width:100%;box-sizing:border-box}"
+    + P + ".hz-eqa-addrdd{display:none;position:absolute;left:0;right:0;top:100%;z-index:90;background:#000;border:1.5px solid #d4a017;border-radius:8px;overflow:hidden;box-shadow:0 8px 20px rgba(0,0,0,.45)}"
+    + P + ".hz-eqa-addrdd .hz-eqa-shulit{display:flex}"
     + P + ".hz-eqa-shulno{padding:9px 11px;color:#ccc;-webkit-text-fill-color:#ccc}"
     + P + ".hz-eq-which{font-family:Oswald,sans-serif;font-size:1.35rem;font-weight:700;letter-spacing:.03em;color:#fff;-webkit-text-fill-color:#fff;margin:2px 0 12px}"
     + P + ".hz-eq-big{font-family:Oswald,sans-serif;font-size:2rem;text-align:center;color:#d4a017;-webkit-text-fill-color:#d4a017;margin:6px 0 10px}"
@@ -38449,21 +38495,26 @@ function hzEqAdminCommHtml() {
   var users = HZ_EQA.users.filter(function(u) { return u.unit && hzEqIsResp(u); }).sort(function(a, b) { return String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }); });
   var opts = function(skip) { return users.filter(function(u) { return (skip || []).indexOf(u.unit) === -1; }).map(function(u) { return '<option value="' + hzEqEsc(u.unit) + '">' + hzEqEsc(u.unit + (u.name ? " – " + u.name : "")) + '</option>'; }).join(""); };
   var h = '<div class="hz-eqa-card"><div class="hz-eqa-h">🏫 Shul bags</div><div class="hz-eqa-note">Bags kept in a shul — not anyone\'s personal bag and not in a vehicle. <b>Where it takes effect:</b> each member responsible for it sees it in Equipment Check alongside his personal bag, checks it, and gets its restock items and expiration reminders. It also shows next to his name in 👤 Personal jump bags. Logistics is not responsible for these.</div>';
-  h += bags.length ? bags.map(function(b) {
-    var r = b.resp || [];
-    // 12.810 (Sam: "shul bags require bag location — which shul and the shul's address, POI autocomplete")
-    var loc = b.shulName ? '📍 ' + hzEqEsc(b.shulName) + (b.shulAddr ? ' – ' + hzEqEsc(b.shulAddr) : '') : '<span style="color:#e53935">📍 Location needed — which shul?</span>';
-    return '<div class="hz-eqa-line"><div class="who"><b>🎒 ' + hzEqEsc(b.id) + '</b><small>' + (r.length ? "Responsible: " + hzEqEsc(r.join(", ")) : '<span style="color:#e53935">Nobody responsible yet</span>') + '</small><small>' + loc + '</small>'
-      + '<div class="hz-eqa-shulwrap"><input class="hz-eqa-shulin" data-doc="' + hzEqEsc(b.doc) + '" placeholder="' + (b.shulName ? 'Change the shul…' : 'Search for the shul…') + '" autocomplete="off" oninput="hzEqShulSearch(this)"><div class="hz-eqa-shuldd"></div></div></div><div class="what">'
-      + r.map(function(u) { return hzEqAdminChip(hzEqAdminWho(u), "hzEqAdminCommResp('" + hzEqEsc(b.doc) + "','" + hzEqEsc(u) + "',false)", "Take " + u + " off this bag"); }).join("")
-      + '<select onchange="if(this.value)hzEqAdminCommResp(\'' + hzEqEsc(b.doc) + '\',this.value,true)"><option value="">＋ Add a responsible member…</option>' + opts(r) + '</select></div>'
-      + '<div class="act"><button class="hz-eqa-btn sm red" onclick="hzEqAdminDelBag(\'' + hzEqEsc(b.doc) + '\')">🗑 Remove bag</button></div></div>';
-  }).join("") : '<div class="hz-eqa-dim">No shul bags yet.</div>';
+  // 12.814 (Sam: "this area looks very messy"): one tidy card per bag — the shul and its address on the left, who is responsible
+  // in the middle, Change shul / Remove on the right; the shul search only opens when Change shul is tapped (or no shul is set)
+  bags.sort(function(x, y) { return String(x.id).localeCompare(String(y.id)); });
+  h += bags.length ? '<div class="hz-eqa-shullist">' + bags.map(function(b) {
+    var r = b.resp || [], open = !b.shulName || HZ_EQA.shulEdit === b.doc;
+    var addr = b.shulName ? (b.shulAddr ? hzEqEsc(b.shulAddr) : '<span class="hz-eqa-warn">No address</span>') + (b.shulManual ? ' <span class="hz-eqa-dim">(typed in)</span>' : '') : '<span class="hz-eqa-warn">Which shul? Search for it below</span>';
+    return '<div class="hz-eqa-shulcard">'
+      + '<div class="sc-place"><b>' + hzEqEsc(b.id) + '</b><small>📍 ' + addr + '</small>'
+      + (open ? '<div class="hz-eqa-shulwrap"><input class="hz-eqa-shulin" data-doc="' + hzEqEsc(b.doc) + '" placeholder="Search for the shul…" autocomplete="off" oninput="hzEqShulSearch(this)"><div class="hz-eqa-shuldd"></div></div>' : '') + '</div>'
+      + '<div class="sc-who"><span class="sc-l">Responsible</span><div class="sc-chips">'
+      + (r.length ? r.map(function(u) { return hzEqAdminChip(hzEqAdminWho(u), "hzEqAdminCommResp('" + hzEqEsc(b.doc) + "','" + hzEqEsc(u) + "',false)", "Take " + u + " off this bag"); }).join("") : '<span class="hz-eqa-warn">Nobody yet</span>')
+      + '<select class="sc-add" onchange="if(this.value)hzEqAdminCommResp(\'' + hzEqEsc(b.doc) + '\',this.value,true)"><option value="">＋ Add…</option>' + opts(r) + '</select></div></div>'
+      + '<div class="sc-act">' + (b.shulName ? '<button class="hz-eqa-btn sm" onclick="HZ_EQA.shulEdit=' + (open ? "null" : "\'" + hzEqEsc(b.doc) + "\'") + ';hzEqAdminDraw()">' + (open ? 'Cancel' : 'Change shul') + '</button>' : '')
+      + '<button class="hz-eqa-btn sm red" onclick="hzEqAdminDelBag(\'' + hzEqEsc(b.doc) + '\')">Remove</button></div>'
+      + '</div>';
+  }).join("") + '</div>' : '<div class="hz-eqa-dim">No shul bags yet.</div>';
   // 12.811 (Sam: "fix fields — the bag name is the name of the shul"): one search box for the shul, then who is responsible
   var ns = HZ_EQA.newShul;
   h += '<div class="hz-eqa-shulform"><div class="hz-eqa-h2">Add a shul bag</div>'
     + '<label>Shul<div class="hz-eqa-shulwrap"><input class="hz-eqa-shulin" id="eqa-newcomm-shul" placeholder="Start typing the shul\'s name…" autocomplete="off" oninput="hzEqShulSearch(this)" value="' + hzEqEsc(ns ? ns.shulName : "") + '"><div class="hz-eqa-shuldd"></div></div></label>'
-    + '<a href="#" class="hz-eqa-shulmanl" onclick="event.preventDefault();var w=document.getElementById(\'eqa-newcomm-shul\').parentNode;hzEqShulManual(w.querySelector(\'.hz-eqa-shuldd\'))">Can\'t find the shul? Type it in</a>'
     + '<div class="hz-eqa-shulpick" id="eqa-newcomm-pick">' + (ns ? '📍 ' + hzEqEsc(ns.shulName) + (ns.shulAddr ? ' – ' + hzEqEsc(ns.shulAddr) : '') : '') + '</div>'
     + '<label>Responsible member<select id="eqa-newcomm-who"><option value="">Choose a member…</option>' + opts([]) + '</select></label>'
     + '<button class="hz-eqa-btn gold" onclick="hzEqAdminAddComm()">Add shul bag</button></div>';
@@ -38512,13 +38563,15 @@ function hzEqShulPick(el, i) {
 }
 function hzEqShulUse(inp, loc) {
   inp.value = loc.shulName;
-  if (inp.getAttribute("data-doc")) { var patch = Object.assign({ id: loc.shulName }, loc); hzEqAdminSave1(inp.getAttribute("data-doc"), patch, ""); return; }   // the bag takes the shul's name
+  if (inp.getAttribute("data-doc")) { HZ_EQA.shulEdit = null; var patch = Object.assign({ id: loc.shulName }, loc); hzEqAdminSave1(inp.getAttribute("data-doc"), patch, ""); return; }   // the bag takes the shul's name
   HZ_EQA.newShul = loc; var pk = document.getElementById("eqa-newcomm-pick"); if (pk) pk.textContent = "📍 " + loc.shulName + (loc.shulAddr ? " – " + loc.shulAddr : "") + (loc.shulManual ? " (typed in)" : "");
 }
 // typed in by hand: the shul's name and its address, both needed
 function hzEqShulManual(el) {
   var wrap = el.closest(".hz-eqa-shulwrap"), inp = wrap.querySelector("input"), dd = wrap.querySelector(".hz-eqa-shuldd");
-  dd.innerHTML = '<div class="hz-eqa-shulman"><label>Shul name<input class="hz-eqa-mname" value="' + hzEqEsc(inp.value) + '" maxlength="80"></label><label>Address<input class="hz-eqa-maddr" placeholder="Street, town, NJ" maxlength="140"></label>'
+  // 12.814 (Sam: "if I select that, show a field for an autocomplete address")
+  dd.innerHTML = '<div class="hz-eqa-shulman"><label>Shul name<input class="hz-eqa-mname" value="' + hzEqEsc(inp.value) + '" maxlength="80"></label>'
+    + '<label>Address<span class="hz-eqa-addrwrap"><input class="hz-eqa-maddr" placeholder="Start typing the street address…" maxlength="140" autocomplete="off" oninput="hzEqAddrSearch(this)"><span class="hz-eqa-addrdd"></span></span></label>'
     + '<div class="hz-eqa-shulmanb"><button type="button" class="hz-eqa-btn sm" onclick="this.closest(\'.hz-eqa-shuldd\').style.display=\'none\'">Cancel</button><button type="button" class="hz-eqa-btn sm gold" onclick="hzEqShulManualOk(this)">Use this shul</button></div></div>';
   dd.style.display = "block"; var f = dd.querySelector(".hz-eqa-mname"); if (f) f.focus();
 }
@@ -38527,7 +38580,29 @@ function hzEqShulManualOk(btn) {
   var nm = String(dd.querySelector(".hz-eqa-mname").value || "").replace(/\s+/g, " ").trim(), ad = String(dd.querySelector(".hz-eqa-maddr").value || "").replace(/\s+/g, " ").trim();
   if (!nm || !ad) { hzEqAdminToast("Type the shul's name and its address", true); return; }
   dd.style.display = "none";
-  hzEqShulUse(inp, { shulName: nm, shulAddr: ad, shulManual: true, shulPlaceId: "" });
+  var a = dd.querySelector(".hz-eqa-maddr"), g = a && a.__geo && a.__geo.addr === ad ? a.__geo : null;
+  hzEqShulUse(inp, { shulName: nm, shulAddr: ad, shulManual: true, shulPlaceId: "", shulLat: g ? g.lat : null, shulLng: g ? g.lng : null });
+}
+// street-address search for a typed-in shul (Google addresses near the org)
+function hzEqAddrSearch(inp) {
+  var dd = inp.parentNode.querySelector(".hz-eqa-addrdd"); if (!dd) return;
+  var q = inp.value.trim(); clearTimeout(HZ_EQA.addrT);
+  if (q.length < 3 || !(window.google && google.maps && google.maps.places)) { dd.style.display = "none"; return; }
+  HZ_EQA.addrT = setTimeout(function() {
+    var c = typeof orgCenter === "function" ? orgCenter() : { lat: 40.5077, lng: -74.4133 };
+    new google.maps.places.AutocompleteService().getPlacePredictions({ input: q, componentRestrictions: { country: "us" }, types: ["address"], locationBias: { center: c, radius: 40000 } }, function(preds, status) {
+      if (status !== "OK" || !preds || !preds.length) { dd.style.display = "none"; return; }
+      HZ_EQA.addrPreds = preds;
+      dd.innerHTML = preds.slice(0, 5).map(function(p, i) { return '<span class="hz-eqa-shulit" onmousedown="event.preventDefault()" onclick="hzEqAddrPick(this,' + i + ')"><b>' + hzEqEsc(p.description.replace(/, USA$/, "")) + '</b></span>'; }).join("");
+      dd.style.display = "block";
+    });
+  }, 250);
+}
+function hzEqAddrPick(el, i) {
+  var p = (HZ_EQA.addrPreds || [])[i]; if (!p) return;
+  var wrap = el.closest(".hz-eqa-addrwrap"), inp = wrap.querySelector("input"), dd = wrap.querySelector(".hz-eqa-addrdd");
+  dd.style.display = "none"; var addr = p.description.replace(/, USA$/, ""); inp.value = addr; inp.__geo = { addr: addr, lat: null, lng: null };
+  try { new google.maps.places.PlacesService(document.createElement("div")).getDetails({ placeId: p.place_id, fields: ["geometry"] }, function(r, st) { if (st === "OK" && r && r.geometry && inp.__geo) { inp.__geo.lat = r.geometry.location.lat(); inp.__geo.lng = r.geometry.location.lng(); } }); } catch (e) {}
 }
 document.addEventListener("click", function(e) { if (!e.target.closest || !e.target.closest(".hz-eqa-shulwrap")) document.querySelectorAll(".hz-eqa-shuldd").forEach(function(d) { d.style.display = "none"; }); });
 function hzEqAdminCommResp(doc, unit, add) {
