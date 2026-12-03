@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.319"; window.M_BUILD = BUILD;
+  var BUILD = "9.322"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -20362,13 +20362,24 @@ function hzEqKey(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g
 function hzEqToday() { try { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 10); } }
 function hzEqDays(ymd) { if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd || "")) return null; var t = hzEqToday(); return Math.round((Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10)) - Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10))) / 86400000); }
 function hzEqMdy(ymd) { return /^\d{4}-\d{2}-\d{2}$/.test(ymd || "") ? ymd.slice(5, 7) + "-" + ymd.slice(8, 10) + "-" + ymd.slice(0, 4) : ""; }
+// 12.834 (Sam: "use years, months and days"): the gap between two Y-M-D dates as "1 year, 8 months, 5 days"
+function hzEqSpan(a, b) {   // a <= b, both "YYYY-MM-DD"
+  var y1 = +a.slice(0, 4), m1 = +a.slice(5, 7), d1 = +a.slice(8, 10), y2 = +b.slice(0, 4), m2 = +b.slice(5, 7), d2 = +b.slice(8, 10);
+  var mo = (y2 - y1) * 12 + (m2 - m1), B = Date.UTC(y2, m2 - 1, d2);
+  var add = function(n) { var t = new Date(Date.UTC(y1, m1 - 1 + n, 1)), last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); return Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(d1, last)); };
+  if (add(mo) > B) mo--;
+  var dd = Math.round((B - add(mo)) / 86400000);
+  var y = Math.floor(mo / 12); mo = mo % 12;
+  var p = []; if (y) p.push(y + (y === 1 ? " year" : " years")); if (mo) p.push(mo + (mo === 1 ? " month" : " months")); if (dd || !p.length) p.push(dd + (dd === 1 ? " day" : " days"));
+  return p.join(", ");
+}
 function hzEqStatus(ymd) {   // { cls, txt } — Sam's list reads "In Date" / "Expired 81 days ago"
   var d = hzEqDays(ymd); if (d == null) return { cls: "none", txt: "No date yet" };
   var soon = Math.max.apply(null, hzEqRemind().days.concat([0]));
-  if (d < 0) return { cls: "bad", txt: "Expired " + (-d) + (d === -1 ? " day" : " days") + " ago" };
+  if (d < 0) return { cls: "bad", txt: "Expired " + hzEqSpan(ymd, hzEqToday()) + " ago" };
   if (d === 0) return { cls: "bad", txt: "Expires today" };
-  if (d <= soon) return { cls: "soon", txt: "Expires in " + d + (d === 1 ? " day" : " days") };
-  return { cls: "ok", txt: "In Date" };
+  if (d <= soon) return { cls: "soon", txt: "Expires in " + hzEqSpan(hzEqToday(), ymd) };
+  return { cls: "ok", txt: "In Date", days: d, span: hzEqSpan(hzEqToday(), ymd) };
 }
 function hzEqWhen(ms) { if (!ms) return ""; var ymd = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)); var hm = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(ms)); return hzEqMdy(ymd) + " " + hm; }
 // ── who / what ──
@@ -20542,11 +20553,17 @@ function hzEqMedFor(itemName, secName) {
 }
 // 12.828 (Sam: "it should also show if the system has it logged as expired"): under the item, what is saved for its dates
 function hzEqMedStatusHtml(itemName, secName) {
+  // 12.835 (Sam: "show the expiration date in the card itself"): one line per dated entry, from what is saved —
+  // green in date, gold expiring soon, red expired, grey no date / not in bag
   var f = HZ_EQ.form, m = hzEqMedFor(itemName, secName); if (!m.length) return "";
-  var bad = [], soon = [];
-  m.forEach(function(n) { if (f.na0 && f.na0[n]) return; var d = (f.perish0 || {})[n], c = hzEqStatus(d).cls; if (c === "bad") bad.push([n, d]); else if (c === "soon") soon.push([n, d]); });
-  var lab = function(x) { return (m.length > 1 ? hzEqEsc(x[0]) + ' ' : '') + hzEqMdy(x[1]); };
-  return (bad.length ? '<small class="hz-eq-medst bad">Expired – ' + bad.map(lab).join(', ') + '</small>' : '') + (soon.length ? '<small class="hz-eq-medst soon">Expiring soon – ' + soon.map(lab).join(', ') + '</small>' : '');
+  return m.map(function(n) {
+    var lab = m.length > 1 ? hzEqEsc(n) + ': ' : '';
+    if (f.na0 && f.na0[n]) return '<small class="hz-eq-medst none">' + lab + 'Not in bag</small>';
+    var d = (f.perish0 || {})[n], st = hzEqStatus(d);
+    if (st.cls === "none") return '<small class="hz-eq-medst none">' + lab + 'No expiration date entered</small>';
+    var txt = st.cls === "ok" ? 'Expires ' + hzEqMdy(d) + ' – in ' + st.span : st.cls === "soon" ? 'Expires ' + hzEqMdy(d) + ' – in ' + st.txt.replace(/^Expires in /, '') : (st.txt === "Expires today" ? 'Expires today – ' + hzEqMdy(d) : 'Expired ' + hzEqMdy(d) + ' – ' + st.txt.replace(/^Expired /, ''));
+    return '<small class="hz-eq-medst ' + st.cls + '">' + lab + txt + '</small>';
+  }).join("");
 }
 function hzEqMedLabel(n) { return String(n || "").replace(/\s*\([^)]*\)\s*$/, "").replace(/\s+-\s+\d+\s*mL$/i, ""); }
 function hzEqMedOpen(si, ii) {
@@ -20645,12 +20662,14 @@ function hzEqExpFormHtml() {
     if (f.medPop && f.medOnly && f.medOnly.indexOf(n) === -1) return;   // 12.826: the pop-up shows only that item's entries
     var st = hzEqStatus(f.perish[n]), na = !!(f.na && f.na[n]);
     if (na) { h += '<div class="hz-eq-item exp ok"><div class="w"><b>' + hzEqEsc(n) + '</b><small class="st">Not in this bag</small></div><button class="hz-eq-pm" onclick="hzEqNa(' + pi + ')">Add a date</button></div>'; return; }
-    h += '<div class="hz-eq-item exp ' + st.cls + (f.showNeed && !f.perish[n] ? ' need' : '') + '"><div class="w"><b>' + hzEqEsc(n) + '</b><small class="st">' + st.txt + (f.perish[n] ? ' – ' + hzEqMdy(f.perish[n]) : '') + '</small></div>'
+    h += '<div class="hz-eq-item exp ' + st.cls + (f.showNeed && !f.perish[n] ? ' need' : '') + '"><div class="w"><b>' + hzEqEsc(n) + '</b><small class="st">' + st.txt + (st.cls === "ok" ? ' – expires in ' + st.span : '') + (f.perish[n] ? ' – ' + hzEqMdy(f.perish[n]) : '') + '</small></div>'
       + '<input type="date" class="hz-eq-date" value="' + hzEqEsc(f.perish[n]) + '" onchange="hzEqSetDate(' + pi + ',this.value)" aria-label="Expiration date — ' + hzEqEsc(n) + '">'
       + '<button class="hz-eq-pm cam" title="Read the date from a picture" onclick="hzEqPhoto(' + pi + ')">📷</button>'
       + (f.perish[n] ? '' : '<button class="hz-eq-pm" title="This bag doesn\'t carry it" onclick="hzEqNa(' + pi + ')">Not in bag</button>') + '</div>';
   });
-  return h + '</div><div class="hz-eq-save"><button class="hz-eq-btn green big" onclick="hzEqSaveDates()">💾 Save dates</button></div>';
+  // 12.833 (Sam: "only show Save dates if I update or modify a date")
+  var dirty = f.medPop && f.medOnly ? f.medOnly.some(function(n) { return (f.perish[n] || "") !== (f.perish0[n] || "") || !!(f.na && f.na[n]) !== !!(f.na0 && f.na0[n]); }) : hzEqDatesChanged();
+  return h + '</div>' + (dirty ? '<div class="hz-eq-save"><button class="hz-eq-btn green big" onclick="hzEqSaveDates()">💾 Save dates</button></div>' : '');
 }
 function hzEqListFormHtml() {
   var f = HZ_EQ.form, t = f.t;
@@ -20959,7 +20978,7 @@ function hzEqCss() {
     + P + ".hz-eqa-addrdd .hz-eqa-shulit{display:flex}"
     + P + ".hz-eqa-shulno{padding:9px 11px;color:#ccc;-webkit-text-fill-color:#ccc}"
     + P + ".hz-eq-pm.med{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;border-color:#d4a017 !important}" + P + ".hz-eq-pm.med.due{color:#e53935 !important;-webkit-text-fill-color:#e53935 !important;border-color:#e53935 !important}"
-    + P + ".hz-eq-medst{display:block;font-weight:700;font-size:.8rem;margin-top:2px}" + P + ".hz-eq-medst.bad{color:#e53935 !important;-webkit-text-fill-color:#e53935 !important}" + P + ".hz-eq-medst.soon{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}"
+    + P + ".hz-eq-medst{display:block;font-weight:700;font-size:.8rem;margin-top:2px;opacity:1 !important}" + P + ".hz-eq-medst.bad{color:#e53935 !important;-webkit-text-fill-color:#e53935 !important}" + P + ".hz-eq-medst.ok{color:#34c759 !important;-webkit-text-fill-color:#34c759 !important}" + P + ".hz-eq-medst.none{color:#9a9a9a !important;-webkit-text-fill-color:#9a9a9a !important;font-weight:600}" + P + ".hz-eq-medst.soon{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}"
     + P + ".hz-eq-medbtn{display:block;width:100%;margin:0 0 12px;padding:11px 12px;background:#000;color:#d4a017;-webkit-text-fill-color:#d4a017;border:2px solid #d4a017;border-radius:12px;font-weight:700;font-size:.95rem;font-family:inherit;cursor:pointer;text-align:center}"
     + P + "#hz-eq-medpop .hz-eq-item .w b," + P + "#hz-eq-pop .hz-eq-item .w b{color:#f2f2f2 !important;-webkit-text-fill-color:#f2f2f2 !important}" + P + "#hz-eq-medpop .hz-eq-item.need .w b," + P + "#hz-eq-pop .hz-eq-item.need .w b{color:#e53935 !important;-webkit-text-fill-color:#e53935 !important}"   // 12.832 (Sam: "fix visibility") — the light theme made the names in the dates pop-up dark grey on black
     + "#hz-eq-medpop{position:absolute;inset:0;z-index:20;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:14px}" + P + ".hz-eq-medbox{background:#000;border:2px solid #d4a017;border-radius:14px;padding:14px;width:100%;max-width:620px;max-height:88%;overflow-y:auto;box-sizing:border-box}" + P + ".hz-eq-medh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 6px}" + P + ".hz-eq-medh .hz-eq-btn{white-space:nowrap;flex:none}" + P + ".hz-eq-medh b{font-family:Oswald,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:1.05rem}"
