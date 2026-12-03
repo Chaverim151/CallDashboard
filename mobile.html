@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.296"; window.M_BUILD = BUILD;
+  var BUILD = "9.297"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -20384,7 +20384,7 @@ function hzEqLoad() {
   var p1 = db.collection("appdata").doc("equipCheck").get().then(function(s) { HZ_EQ.cfg = s.exists ? (s.data() || {}) : {}; }).catch(function() { HZ_EQ.cfg = {}; });
   var p2 = db.collection("vehicles").get().then(function(snap) {
     var all = [], byId = {};
-    snap.forEach(function(d) { var v = d.data() || {}, id = v.id || d.id, k = hzEqKindOf(v, id); if (!k) return; var t = { doc: d.id, id: id, kind: k, unit: k === "bag" ? (v.unit || "") : "", units: k === "bag" ? [] : hzEqUnitsOf(v), assignedTo: v.assignedTo || "", resp: k === "bag" ? hzEqRespOf(v) : [], communal: !!(k === "bag" && v.communal) }; all.push(t); byId[id] = t; });
+    snap.forEach(function(d) { var v = d.data() || {}, id = v.id || d.id, k = hzEqKindOf(v, id); if (!k) return; var t = { doc: d.id, id: id, kind: k, unit: k === "bag" ? (v.unit || "") : "", units: k === "bag" ? [] : hzEqUnitsOf(v), assignedTo: v.assignedTo || "", resp: k === "bag" ? hzEqRespOf(v) : [], communal: !!(k === "bag" && v.communal), shulName: v.shulName || "", shulAddr: v.shulAddr || "" }; all.push(t); byId[id] = t; });
     HZ_EQ.vehById = byId;
     all.forEach(function(t) { t.owners = hzEqOwners(t); t.owner = t.owners.join(", "); });
     all.sort(function(a, b) { return String(a.id).localeCompare(String(b.id), undefined, { numeric: true }); });
@@ -20483,7 +20483,7 @@ function hzEqDraw() {
 }
 function hzEqTargetRow(t) {
   var l = HZ_EQ.last[t.doc] || HZ_EQ.last[t.id];
-  var where = t.kind === "rig" ? "Ambulance — rig check" : t.communal ? "Shul bag" : (t.unit ? "Personal jump bag" + (t.assignedTo ? " – in " + hzEqEsc(t.assignedTo) : "") : (t.assignedTo ? "In " + hzEqEsc(t.assignedTo) : "Bag"));
+  var where = t.kind === "rig" ? "Ambulance — rig check" : t.communal ? "Shul bag" + (t.shulName ? " – " + hzEqEsc(t.shulName) + (t.shulAddr ? ", " + hzEqEsc(t.shulAddr) : "") : "") : (t.unit ? "Personal jump bag" + (t.assignedTo ? " – in " + hzEqEsc(t.assignedTo) : "") : (t.assignedTo ? "In " + hzEqEsc(t.assignedTo) : "Bag"));
   var open = HZ_EQ.restock.filter(function(r) { return r.target === t.doc; }).length;
   var er = hzEqExpRows().filter(function(x) { return x.t.doc === t.doc; }), bad = er.filter(function(x) { return x.st.cls === "bad"; }).length, soon = er.filter(function(x) { return x.st.cls === "soon"; }).length;
   return '<button class="hz-eq-target" onclick="hzEqStart(\'' + hzEqEsc(t.doc) + '\')"><span class="ic">' + (t.kind === "rig" ? "🚑" : "🎒") + '</span><span class="w"><b>' + hzEqEsc(t.id) + '</b>'
@@ -20885,7 +20885,7 @@ function hzEqAdminAutoAttach() {
 }
 function hzEqAdminLoadVeh() {
   return db.collection("vehicles").get().then(function(snap) {
-    var a = []; snap.forEach(function(d) { var v = d.data() || {}, id = v.id || d.id, k = hzEqKindOf(v, id); if (k) a.push({ doc: d.id, id: id, kind: k, unit: k === "bag" ? (v.unit || "") : "", units: k === "bag" ? [] : hzEqUnitsOf(v), assignedTo: v.assignedTo || "", resp: k === "bag" ? hzEqRespOf(v) : [], communal: !!(k === "bag" && v.communal) }); });
+    var a = []; snap.forEach(function(d) { var v = d.data() || {}, id = v.id || d.id, k = hzEqKindOf(v, id); if (k) a.push({ doc: d.id, id: id, kind: k, unit: k === "bag" ? (v.unit || "") : "", units: k === "bag" ? [] : hzEqUnitsOf(v), assignedTo: v.assignedTo || "", resp: k === "bag" ? hzEqRespOf(v) : [], communal: !!(k === "bag" && v.communal), shulName: v.shulName || "", shulAddr: v.shulAddr || "" }); });
     a.sort(function(x, y) { return String(x.id).localeCompare(String(y.id), undefined, { numeric: true }); }); HZ_EQA.veh = a;
   }).catch(function() { HZ_EQA.veh = []; });
 }
@@ -21205,20 +21205,45 @@ function hzEqAdminCommHtml() {
   var h = '<div class="hz-eqa-card"><div class="hz-eqa-h">🏫 Shul bags</div><div class="hz-eqa-note">Bags kept in a shul — not anyone\'s personal bag and not in a vehicle. <b>Where it takes effect:</b> each member responsible for it sees it in Equipment Check alongside his personal bag, checks it, and gets its restock items and expiration reminders. It also shows next to his name in 👤 Personal jump bags. Logistics is not responsible for these.</div>';
   h += bags.length ? bags.map(function(b) {
     var r = b.resp || [];
-    return '<div class="hz-eqa-line"><div class="who"><b>🎒 ' + hzEqEsc(b.id) + '</b><small>' + (r.length ? "Responsible: " + hzEqEsc(r.join(", ")) : '<span style="color:#e53935">Nobody responsible yet</span>') + '</small></div><div class="what">'
+    // 12.810 (Sam: "shul bags require bag location — which shul and the shul's address, POI autocomplete")
+    var loc = b.shulName ? '📍 ' + hzEqEsc(b.shulName) + (b.shulAddr ? ' – ' + hzEqEsc(b.shulAddr) : '') : '<span style="color:#e53935">📍 Location needed — which shul?</span>';
+    return '<div class="hz-eqa-line"><div class="who"><b>🎒 ' + hzEqEsc(b.id) + '</b><small>' + (r.length ? "Responsible: " + hzEqEsc(r.join(", ")) : '<span style="color:#e53935">Nobody responsible yet</span>') + '</small><small>' + loc + '</small>'
+      + '<input class="hz-eqa-shulac" data-doc="' + hzEqEsc(b.doc) + '" placeholder="' + (b.shulName ? 'Change the shul…' : 'Search for the shul…') + '" autocomplete="off" style="margin-top:6px;width:100%;max-width:340px"></div><div class="what">'
       + r.map(function(u) { return hzEqAdminChip(hzEqAdminWho(u), "hzEqAdminCommResp('" + hzEqEsc(b.doc) + "','" + hzEqEsc(u) + "',false)", "Take " + u + " off this bag"); }).join("")
       + '<select onchange="if(this.value)hzEqAdminCommResp(\'' + hzEqEsc(b.doc) + '\',this.value,true)"><option value="">＋ Add a responsible member…</option>' + opts(r) + '</select></div>'
       + '<div class="act"><button class="hz-eqa-btn sm red" onclick="hzEqAdminDelBag(\'' + hzEqEsc(b.doc) + '\')">🗑 Remove bag</button></div></div>';
   }).join("") : '<div class="hz-eqa-dim">No shul bags yet.</div>';
-  h += '<div class="hz-eqa-row" style="margin-top:10px"><input id="eqa-newcomm" placeholder="New bag name, e.g. Shul Bag - Agudah" maxlength="60"><select id="eqa-newcomm-who"><option value="">Responsible member…</option>' + opts([]) + '</select><button class="hz-eqa-btn gold" onclick="hzEqAdminAddComm()">Add shul bag</button></div>';
+  var ns = HZ_EQA.newShul;
+  h += '<div class="hz-eqa-row" style="margin-top:10px"><input id="eqa-newcomm" placeholder="New bag name, e.g. Shul Bag - Agudah" maxlength="60"><input class="hz-eqa-shulac" id="eqa-newcomm-shul" placeholder="Which shul? Start typing its name…" autocomplete="off" value="' + hzEqEsc(ns ? ns.shulName : "") + '"><select id="eqa-newcomm-who"><option value="">Responsible member…</option>' + opts([]) + '</select><button class="hz-eqa-btn gold" onclick="hzEqAdminAddComm()">Add shul bag</button></div>'
+    + (ns ? '<div class="hz-eqa-dim">📍 ' + hzEqEsc(ns.shulName) + (ns.shulAddr ? ' – ' + hzEqEsc(ns.shulAddr) : '') + '</div>' : '');
+  setTimeout(hzEqShulAcBind, 0);
   return h + '</div>';
 }
 function hzEqAdminAddComm() {
   var inp = document.getElementById("eqa-newcomm"), name = String((inp && inp.value) || "").replace(/\s+/g, " ").trim(), who = (document.getElementById("eqa-newcomm-who") || {}).value || "";
   if (!name) { hzEqAdminToast("Type a name for the bag", true); return; }
   if (!who) { hzEqAdminToast("Choose who is responsible for it", true); return; }
+  var ns = HZ_EQA.newShul, typed = String((document.getElementById("eqa-newcomm-shul") || {}).value || "").trim();
+  if (!ns || !typed || typed !== ns.shulName) { hzEqAdminToast("Choose the shul from the list that appears as you type", true); return; }
   if (HZ_EQA.veh.some(function(v) { return String(v.id).toLowerCase() === name.toLowerCase(); })) { hzEqAdminToast("There is already one called " + name, true); return; }
-  hzEqAdminSave1(hzEqAdminBagId(name), { id: name, type: "jumpbag", communal: true, resp: [who], unit: "", assignedTo: null }, "");
+  HZ_EQA.newShul = null;
+  hzEqAdminSave1(hzEqAdminBagId(name), { id: name, type: "jumpbag", communal: true, resp: [who], unit: "", assignedTo: null, shulName: ns.shulName, shulAddr: ns.shulAddr, shulLat: ns.shulLat, shulLng: ns.shulLng }, "");
+}
+// Google place search on the shul boxes — places (POIs) first; picking one saves it (an existing bag) or holds it (a new bag)
+function hzEqShulAcBind() {
+  if (!(window.google && google.maps && google.maps.places)) return;
+  document.querySelectorAll(".hz-eqa-shulac").forEach(function(el) {
+    if (el.dataset.bound) return; el.dataset.bound = "1";
+    try {
+      var ac = new google.maps.places.Autocomplete(el, { componentRestrictions: { country: "us" }, types: ["establishment"], fields: ["name", "formatted_address", "geometry"] });
+      ac.addListener("place_changed", function() {
+        var pl = ac.getPlace(); if (!pl || !pl.name) return;
+        var loc = { shulName: pl.name, shulAddr: (pl.formatted_address || "").replace(/, USA$/, ""), shulLat: pl.geometry ? pl.geometry.location.lat() : null, shulLng: pl.geometry ? pl.geometry.location.lng() : null };
+        if (el.getAttribute("data-doc")) { hzEqAdminSave1(el.getAttribute("data-doc"), loc, "📍 " + loc.shulName); return; }
+        HZ_EQA.newShul = loc; setTimeout(function() { el.value = loc.shulName; var n = document.getElementById("eqa-newcomm-shul"); if (n) { var d = n.closest(".hz-eqa-row"); var dim = d && d.nextElementSibling; var txt = '📍 ' + loc.shulName + (loc.shulAddr ? ' – ' + loc.shulAddr : ''); if (dim && dim.classList.contains("hz-eqa-dim")) dim.textContent = txt; else if (d) d.insertAdjacentHTML("afterend", '<div class="hz-eqa-dim">' + hzEqEsc(txt) + '</div>'); } }, 0);
+      });
+    } catch (e) {}
+  });
 }
 function hzEqAdminCommResp(doc, unit, add) {
   var b = HZ_EQA.veh.filter(function(v) { return v.doc === doc; })[0]; if (!b) return;
