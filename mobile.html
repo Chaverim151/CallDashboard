@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.323"; window.M_BUILD = BUILD;
+  var BUILD = "9.325"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -862,6 +862,27 @@ html body{accent-color:#d4a017}
 html[data-theme][data-theme] body:not(#hzA):not(#hzB):not(#hzC) input.hz-tk-search:focus{border-color:#d4a017 !important}
 </style>
 <style id="hz-caret-gold">/* 9.286 (Sam: "cursor is still blinking blue"): the typing cursor is gold in every box */html body input,html body textarea,html body [contenteditable]{caret-color:#d4a017 !important}</style>
+<script id="hz-clock-check">
+/* 12.837 (Sam: idle alert said "548 minutes" and a timeline line showed 14:55 on a call posted at 23:56): a device whose clock is
+   wrong stamps call changes with the wrong time. Once per app start, compare with the web server's clock; if this device is off by
+   more than 3 minutes, say so in an in-app message so it can be fixed (Settings ▸ Date & time ▸ Set automatically). */
+(function() {
+  if (window.__hzClockChk) return; window.__hzClockChk = 1;
+  function chk() {
+    var t0 = Date.now();
+    fetch(location.pathname + "?clk=" + t0, { method: "HEAD", cache: "no-store" }).then(function(r) {
+      var hd = r.headers.get("date"); if (!hd) return; var srv = Date.parse(hd); if (isNaN(srv)) return;
+      var mine = (t0 + Date.now()) / 2, off = mine - srv; window.HZ_CLOCK_OFF = off;
+      if (Math.abs(off) < 180000) return;
+      var m = Math.round(Math.abs(off) / 60000), h = Math.floor(m / 60), mm = m % 60;
+      var txt = (h ? h + (h === 1 ? " hour" : " hours") + (mm ? " " + mm + " min" : "") : m + " minutes") + (off > 0 ? " fast" : " slow");
+      var msg = "This device's clock is " + txt + ". Times it records on calls (timeline, status times, alerts) will be wrong. Please set the date and time to automatic in this device's settings.";
+      if (typeof hzDialog === "function") hzDialog({ kind: "alert", msg: msg }); else alert(msg);
+    }).catch(function() {});
+  }
+  if (document.readyState === "complete") setTimeout(chk, 4000); else window.addEventListener("load", function() { setTimeout(chk, 4000); });
+})();
+</script>
 <style id="hz-tap-feedback">/* 9.314 (Sam: "button feedback, so when somebody taps something it's obvious the system recognized the tap"): while a finger / mouse
    is down on anything tappable it shrinks a little, brightens and gets a gold ring; on release it springs back. Uses the "scale" property
    so it never fights a button's own transform. */
@@ -11214,6 +11235,28 @@ function mFindDriverRole(call) {
   return found;
 }
 
+// 12.838 (Sam: "En Route 12:17" on a call that ran 23:56–01:04 — "a definite error"): a call time typed by hand is checked against the
+// call. If it lands later than now (or long before the call), the dispatcher is asked — e.g. "Did you mean 00:17?" (12 hours off).
+var HZ_TIME_LABEL = { dispatched: "Dispatched", first_on_scene: "On Scene", enroute: "En Route", at_hospital: "At Hospital", home: "Back at Base", completed: "Completed" };
+function hzCallTimeAt(call, hm) {   // the real moment an HH:MM means on this call: the call's day, or the next day if it is before the call
+  var b = new Date((call && call.createdAt) || ""); if (isNaN(b) || !/^\d{2}:\d{2}$/.test(hm || "")) return null;
+  var d = new Date(b); d.setHours(+hm.slice(0, 2), +hm.slice(3, 5), 0, 0);
+  if (d.getTime() < b.getTime() - 3600000) d.setDate(d.getDate() + 1);
+  return d;
+}
+function hzCallTimeOdd(call, hm) {   // → { msg, alt } when the time can't be right, else null
+  var at = hzCallTimeAt(call, hm); if (!at) return null;
+  var now = Date.now(); if (at.getTime() <= now + 10 * 60000) return null;
+  var h = +hm.slice(0, 2), alt = (h < 12 ? h + 12 : h - 12), altHm = (alt < 10 ? "0" : "") + alt + hm.slice(2), altAt = hzCallTimeAt(call, altHm);
+  var ok = altAt && altAt.getTime() <= now + 10 * 60000;
+  return { alt: ok ? altHm : "", msg: hm + " is later than now" + (ok ? " – did you mean " + altHm + "?" : ". Please check the time.") };
+}
+function hzCallTimeAsk(call, hm) {   // Promise → the time to save, or null to cancel
+  var odd = hzCallTimeOdd(call, hm); if (!odd) return Promise.resolve(hm);
+  if (typeof hzDialog !== "function") return Promise.resolve(odd.alt || hm);
+  if (odd.alt) return hzDialog({ kind: "answer", msg: odd.msg, okText: "Use " + odd.alt, noText: "Keep " + hm }).then(function(y) { return y ? odd.alt : hm; });
+  return hzDialog({ kind: "confirm", msg: odd.msg + " Save it anyway?", okText: "Save " + hm, noText: "Cancel" }).then(function(y) { return y ? hm : null; });
+}
 // Tap a milestone to correct its time. Stored as HH:MM like the automatic ones; logged so edits are visible.
 function mEditCallTime(key, label) {
   var call = mDispCallCache[mDispSelectedCallId]; if (!call) return;
@@ -11222,6 +11265,10 @@ function mEditCallTime(key, label) {
   if (v === null) return;
   v = v.trim();
   if (v && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { mToast("Enter a time as HH:MM, e.g. 14:05", true); return; }
+  if (v && !arguments[2]) { var self = this; hzCallTimeAsk(call, v).then(function(x) { if (x) { mEditCallTimeSave(key, label, cur, x); } }); return; }
+  mEditCallTimeSave(key, label, cur, v);
+}
+function mEditCallTimeSave(key, label, cur, v) {
   var update = {}; update["times." + key] = v;
   update.callEvents = mEvtUnion(mEvt(label + " time " + (v ? "set to " + v : "cleared") + (cur && v ? " (was " + cur + ")" : ""), "🕒", "#7ab8f5", "time"));
   db.collection("activeCalls").doc(mDispSelectedCallId).update(update)
@@ -13640,7 +13687,9 @@ function mBuildDispTimeline(call) {
     (call.callNotes || []).forEach(function(nn) { if (nn && nn.text && !(call.status === "cancelled" && /^Call Cancelled — /.test(nn.text))) entries.push({ time: nn.time || "", icon: "📝", text: nn.text, color: "var(--gray)", by: nn.by || "", at: nn.createdAt || "" }); });
     if (call.status === "cancelled") entries.push({ time: call.cancelledAt ? hzTlHm(call.cancelledAt) : "", icon: "✕", text: "Call Cancelled" + (call.cancelReason ? " — " + call.cancelReason : "") + (call.cancelNote ? ": " + call.cancelNote : ""), color: "#ff9090", by: call.cancelledBy || "", at: call.cancelledAt || "" });
     if (call.status === "complete") entries.push({ time: call.completedAt ? hzTlHm(call.completedAt) : "", icon: "🏁", text: "Call Complete", color: "#7dedb5", by: call.completedBy || "", at: call.completedAt || "" });
-    entries.sort(function(a, b) { var ta = (a.time||"").slice(0,5), tb = (b.time||"").slice(0,5); if (ta !== tb && ta && tb) return ta.localeCompare(tb); return (a.at||"").localeCompare(b.at||""); });
+    // 12.837 (Sam: "the timeline gets all screwy when a call starts on one day and continues into the next"): order by the full
+    // date-and-time stamp; the HH:MM alone put 00:04 above 23:56. Only entries without a stamp fall back to HH:MM.
+    entries.sort(function(a, b) { if (a.at && b.at) return String(a.at).localeCompare(String(b.at)); var ta = (a.time||"").slice(0,5), tb = (b.time||"").slice(0,5); if (ta !== tb && ta && tb) return ta.localeCompare(tb); return (a.at||"").localeCompare(b.at||""); });
   } else {
     // Snapshot fallback (calls created before the running log existed)
     if (t.dispatched) entries.push({ time:t.dispatched, icon:"📟", text:"Call Dispatched", color:"#7ab8f5" });
@@ -13673,11 +13722,18 @@ function mBuildDispTimeline(call) {
         '<span style="position:absolute;left:-19px;top:8px;width:10px;height:10px;border-radius:50%;background:' + e.color + ';border:2px solid var(--navy)"></span>' +
         '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">' +
           '<div style="font-size:0.78rem;color:var(--white);min-width:0">' + e.icon + ' ' + mEscHtml(e.text) + '</div>' +
-          '<div style="font-size:0.62rem;color:var(--gray);font-family:\'Oswald\',sans-serif;flex-shrink:0">' + (e.time||"") + '</div>' +
+          '<div style="font-size:0.62rem;color:var(--gray);font-family:\'Oswald\',sans-serif;flex-shrink:0">' + hzTlWhen(e, call) + '</div>' +
         '</div>' +
         (e.by ? '<div style="font-size:0.6rem;color:var(--gray);margin-top:1px">' + mEscHtml(e.by) + '</div>' : '') +
       '</div>';
     }).join("") + '</div></div>';
+}
+// 12.837: an entry made on a later day than the call was posted shows the day too ("Fri 00:04")
+function hzTlWhen(e, call) {
+  var t = e.time || ""; if (!e.at || !call || !call.createdAt) return t;
+  var a = new Date(e.at), c = new Date(call.createdAt); if (isNaN(a) || isNaN(c)) return t;
+  if (a.toDateString() === c.toDateString()) return t;
+  return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][a.getDay()] + " " + (a.getMonth() + 1) + "/" + a.getDate() + " " + (t || hzTlHm(e.at));
 }
 
 // ── COMPLETE / CANCEL ──
