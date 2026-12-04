@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.325"; window.M_BUILD = BUILD;
+  var BUILD = "9.326"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -11235,6 +11235,14 @@ function mFindDriverRole(call) {
   return found;
 }
 
+// 12.839 (Sam: "when a call starts on one day and carries into the next, the system can't handle it"): every timeline orders by the
+// real moment — the full stamp when there is one, else the HH:MM placed on the call's day or, if before the call, the next day
+function hzTlKey(call, e) {
+  if (e && e.at) { var a = Date.parse(e.at); if (!isNaN(a)) return a; }
+  var d = typeof hzCallTimeAt === "function" ? hzCallTimeAt(call, String((e && e.time) || "").slice(0, 5)) : null;
+  return d ? d.getTime() : Infinity;   // no time → at the end
+}
+function hzTlSort(call, list) { return list.sort(function(a, b) { var x = hzTlKey(call, a), y = hzTlKey(call, b); return x === y ? 0 : x < y ? -1 : 1; }); }
 // 12.838 (Sam: "En Route 12:17" on a call that ran 23:56–01:04 — "a definite error"): a call time typed by hand is checked against the
 // call. If it lands later than now (or long before the call), the dispatcher is asked — e.g. "Did you mean 00:17?" (12 hours off).
 var HZ_TIME_LABEL = { dispatched: "Dispatched", first_on_scene: "On Scene", enroute: "En Route", at_hospital: "At Hospital", home: "Back at Base", completed: "Completed" };
@@ -13689,7 +13697,7 @@ function mBuildDispTimeline(call) {
     if (call.status === "complete") entries.push({ time: call.completedAt ? hzTlHm(call.completedAt) : "", icon: "🏁", text: "Call Complete", color: "#7dedb5", by: call.completedBy || "", at: call.completedAt || "" });
     // 12.837 (Sam: "the timeline gets all screwy when a call starts on one day and continues into the next"): order by the full
     // date-and-time stamp; the HH:MM alone put 00:04 above 23:56. Only entries without a stamp fall back to HH:MM.
-    entries.sort(function(a, b) { if (a.at && b.at) return String(a.at).localeCompare(String(b.at)); var ta = (a.time||"").slice(0,5), tb = (b.time||"").slice(0,5); if (ta !== tb && ta && tb) return ta.localeCompare(tb); return (a.at||"").localeCompare(b.at||""); });
+    hzTlSort(call, entries);
   } else {
     // Snapshot fallback (calls created before the running log existed)
     if (t.dispatched) entries.push({ time:t.dispatched, icon:"📟", text:"Call Dispatched", color:"#7ab8f5" });
@@ -13710,7 +13718,7 @@ function mBuildDispTimeline(call) {
     if (call.disposition && call.disposition.type === "other_agency" && !((call.callEvents || []).some(function(e) { return e && /Transported by/.test(e.text || ""); }))) entries.push({ time:"", icon:"🚑", text:hzOaText(call.disposition), color:"#f0b35a" });
     if (call.disposition && call.disposition.type === "rma") entries.push({ time:"", icon:"✋", text:(call.disposition.rmaBy ? hzRmaByText({ how: call.disposition.rmaHow, by: call.disposition.rmaBy }) : "RMA"), color:"#7dedb5" });
     if (call.disposition && HZ_LINDEN_DISP[call.disposition.type]) entries.push({ time:"", icon:"💠", text:HZ_LINDEN_DISP[call.disposition.type], color:"#5fe0d2" });
-    entries.sort(function(a,b){ return (a.time||"").localeCompare(b.time||""); });
+    hzTlSort(call, entries);
   }
   if (!entries.length) return "";
   if (!mDdOpen.timeline) return '<div id="m-dd-anchor-timeline" style="margin-top:18px">' + mDdSecHead("timeline", "🕒 Call Timeline", entries.length + " entr" + (entries.length === 1 ? "y" : "ies")) + '</div>';
@@ -13730,8 +13738,9 @@ function mBuildDispTimeline(call) {
 }
 // 12.837: an entry made on a later day than the call was posted shows the day too ("Fri 00:04")
 function hzTlWhen(e, call) {
-  var t = e.time || ""; if (!e.at || !call || !call.createdAt) return t;
-  var a = new Date(e.at), c = new Date(call.createdAt); if (isNaN(a) || isNaN(c)) return t;
+  var t = e.time || ""; if (!call || !call.createdAt) return t;
+  var a = e.at ? new Date(e.at) : (typeof hzCallTimeAt === "function" ? hzCallTimeAt(call, String(t).slice(0, 5)) : null), c = new Date(call.createdAt);   // 12.839: HH:MM-only lines too
+  if (!a || isNaN(a) || isNaN(c)) return t;
   if (a.toDateString() === c.toDateString()) return t;
   return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][a.getDay()] + " " + (a.getMonth() + 1) + "/" + a.getDate() + " " + (t || hzTlHm(e.at));
 }
