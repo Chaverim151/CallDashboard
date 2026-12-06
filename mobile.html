@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.368"; window.M_BUILD = BUILD;
+  var BUILD = "9.369"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -19512,6 +19512,7 @@ function hzNodePlaces(node) {
   if (/^fld:/.test(node)) return [hzNodePlace(node)];
   var def = hzTileDefaultPlace(node), out = [];
   hzTilePlacesFor(node).forEach(function(pl) {
+    if (pl === "p:maps" && pl !== def && !hzCadOpenToMe()) pl = def;   // 12.893 / 9.369: no CAD for me = its usual place
     if (/^f:/.test(pl) && !(((HZ_ACCESS && HZ_ACCESS.folders) || {})[pl.slice(2)])) pl = def;
     if (pl !== def && !hzPlaceSafe(node, pl)) pl = def;
     if (out.indexOf(pl) === -1) out.push(pl);
@@ -19541,8 +19542,30 @@ function hzPlaceSafe(node, place) {   // no loops
   while (cur && n++ < 12) { if (cur === node || seen[cur]) return false; seen[cur] = 1; cur = hzPlaceNode(hzNodeParent(cur)); }
   return true;
 }
+// 12.893 / 9.369 (Sam: "if a role has access to [CAD] show it as an option to move things into"): CAD is a place too ("p:maps") —
+// tiles put there show as rows on the CAD screen. Someone who can't open CAD keeps the tile in its usual place.
+function hzCadOpenToMe() { var c = hzTileSrc("maps"); return !!c && c.style.display !== "none" && !!document.getElementById("m-disp-dash"); }
+function hzCadExtraOpen(k) { if (!hzIsPhone() && typeof goHome === "function") { try { goHome(); } catch (e) {} } hzTileFire(k); }
+window.hzCadExtraOpen = hzCadExtraOpen;
+function hzCadExtraApply() {
+  var dash = document.getElementById("m-disp-dash"); if (!dash) return;
+  var esc = function(x) { return String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); };
+  var html = (window.HZ_CAD_EXTRA || []).map(function(k) {
+    var own = dash.querySelector('[data-hz-tile="' + k + '"]'); if (own && own.style.display !== "none") return "";   // CAD already has a row for it
+    var n = hzNodeInfo(k); if (!n || n.hidden) return "";
+    var inner = '<span class="m-dash-ic">' + esc(n.i || "•") + '</span><span class="m-dash-txt"><span class="m-dash-t">' + esc(n.l) + '</span>' + (n.s ? '<span class="m-dash-s">' + esc(n.s) + '</span>' : '') + '</span><span class="m-dash-go">›</span>';
+    var src = /^(fld:|tool-|cad-)/.test(k) ? null : hzTileSrc(k), href = src && src.tagName === "A" ? String(src.getAttribute("href") || "") : "";
+    if (/^(tel:|sms:|mailto:|https?:)/i.test(href)) return '<a class="m-dash-row" data-hz-skip="1" data-hz-cadx="' + esc(k) + '" style="text-decoration:none;box-sizing:border-box" href="' + esc(href) + '"' + (/^https?:/i.test(href) ? ' target="_blank" rel="noopener"' : '') + '>' + inner + '</a>';
+    return '<button class="m-dash-row" data-hz-skip="1" data-hz-cadx="' + esc(k) + '" onclick="hzCadExtraOpen(\'' + esc(k) + '\')">' + inner + '</button>';
+  }).join("");
+  var box = document.getElementById("hz-cad-extra");
+  if (!html) { if (box) box.parentNode.removeChild(box); hzCadExtraApply._h = ""; return; }
+  if (!box) { box = document.createElement("div"); box.id = "hz-cad-extra"; dash.appendChild(box); hzCadExtraApply._h = ""; }
+  if (hzCadExtraApply._h !== html) { box.innerHTML = html; hzCadExtraApply._h = html; }
+}
 function hzNodePlace(node) {
   var def = /^fld:/.test(node) ? "home" : hzTileDefaultPlace(node), pl = hzNodeParent(node);
+  if (pl === "p:maps" && pl !== def && !hzCadOpenToMe()) pl = def;
   if (/^f:/.test(pl) && !(((HZ_ACCESS && HZ_ACCESS.folders) || {})[pl.slice(2)])) pl = def;
   if (pl !== def && !hzPlaceSafe(node, pl)) pl = def;
   return pl;
@@ -19623,6 +19646,7 @@ function hzTileFormatApply() {
   document.querySelectorAll("[data-hz-fld]").forEach(function(t) { if (!folders[t.getAttribute("data-hz-fld")] && !inPage(t)) t.parentNode.removeChild(t); });
   var items = {}; Object.keys(lists).forEach(function(pl) { if (/^f:/.test(pl)) items[pl.slice(2)] = lists[pl]; });
   window.HZ_FLD_ITEMS = items; window.HZ_TOOLS_EXTRA = lists["p:tools"] || [];
+  window.HZ_CAD_EXTRA = lists["p:maps"] || []; try { hzCadExtraApply(); } catch (e) {}
   if (HZ_FLD_OPEN) hzFolderFill(HZ_FLD_OPEN);
 }
 // a list entry (folder page / Tools menu) for a tile, a screen or a folder
