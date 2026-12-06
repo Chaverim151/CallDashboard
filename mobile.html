@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.344"; window.M_BUILD = BUILD;
+  var BUILD = "9.346"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -16415,9 +16415,13 @@ function hzScUnitsOn(dayName) {
 // a unit's own nights in the next 4 weeks (from tonight)
 function hzScNightsOf(unit) {
   var out = [], t0 = hzScDate(hzScTonight()); unit = String(unit || "").toUpperCase(); if (!unit) return out;
-  for (var i = 0; i < 28; i++) { var d = new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + i); if (hzScUnitsOn(HZ_SC_DAYS[d.getDay()]).indexOf(unit) >= 0) out.push(hzScYmd(d)); }
+  // 12.857 (Sam: "MC-03 has no nights" — "inaccurate"): units match however they are written on the schedule — "MC-3" = "MC-03",
+  // "MC-03 (Observer)" / "mc 03" count too
+  var key = hzScUnitKey(unit);
+  for (var i = 0; i < 28; i++) { var d = new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + i); if (hzScUnitsOn(HZ_SC_DAYS[d.getDay()]).some(function(u) { return hzScUnitKey(u) === key; })) out.push(hzScYmd(d)); }
   return out;
 }
+function hzScUnitKey(u) { var t = String(u || "").toUpperCase().replace(/\(.*?\)/g, "").replace(/[^A-Z0-9]/g, ""); var m = t.match(/^([A-Z]+)0*(\d+)$/); return m ? m[1] + m[2] : t; }
 function hzScIsAdmin(u) { u = u || {}; return u.role === "admin" || (u.roles || []).some(function(r){ return String(r).toLowerCase() === "admin"; }); }
 function hzScInit() {
   if (HZ_SC.ready || typeof firebase === "undefined" || !firebase.auth) return;
@@ -16542,7 +16546,7 @@ function hzScFormHtml() {
     + '<label>Type</label><div class="hz-sc-row hz-sc-types" style="margin:0">'
     + '<label class="hz-sc-radio hz-sc-big' + (f.type === "cover" ? ' on' : '') + '"><input type="radio" name="hz-sc-type" ' + (f.type === "cover" ? "checked" : "") + ' onchange="HZ_SC.form.type=\'cover\';hzScRefresh()">Cover</label>'
     + '<label class="hz-sc-radio hz-sc-big' + (f.type === "swap" ? ' on' : '') + '"><input type="radio" name="hz-sc-type" ' + (f.type === "swap" ? "checked" : "") + ' onchange="HZ_SC.form.type=\'swap\';hzScRefresh()">Swap</label></div>'
-    + (f.type === "swap" ? '<label>Their night I take</label>' + (to ? (theirs.length ? '<select class="hz-sc-in' + (f.need === "swap" ? ' need' : '') + '" onchange="HZ_SC.form.swapDate=this.value;HZ_SC.form.need=\'\';hzScRefresh()">' + opt("", "Pick their night…", f.swapDate) + theirs.map(function(d){ return opt(d, hzScLabel(d), f.swapDate); }).join("") + '</select>' : '<div class="hz-sc-muted">' + hzScEsc(to.unit) + ' has no nights in the next 4 weeks — choose Cover instead.</div>') : '<div class="hz-sc-muted">Pick who is covering first.</div>') : '')
+    + (f.type === "swap" ? '<label>Their night which I’m taking</label>' + (to ? (theirs.length ? '<select class="hz-sc-in' + (f.need === "swap" ? ' need' : '') + '" onchange="HZ_SC.form.swapDate=this.value;HZ_SC.form.need=\'\';hzScRefresh()">' + opt("", "Pick their night…", f.swapDate) + theirs.map(function(d){ return opt(d, hzScLabel(d), f.swapDate); }).join("") + '</select>' : '<div class="hz-sc-muted">' + hzScEsc(to.unit) + ' has no nights in the next 4 weeks — choose Cover instead.</div>') : '<div class="hz-sc-muted">Pick who is covering first.</div>') : '')
     // 12.856 (Sam: "you can remove the NOTE field too")
     + '<div class="hz-sc-row hz-sc-actions"><button class="hz-sc-btn go hz-sc-submit" onclick="hzScSubmit()">Submit</button><button class="hz-sc-btn hz-sc-cancel" onclick="hzScCloseForm()">Cancel</button></div>'
     + '<div class="hz-sc-muted hz-sc-foot">The change will show on the Night Watch schedule after the other unit accepts the change.</div></div>';
@@ -16558,7 +16562,7 @@ function hzScSubmit() {
   var need = function(k, m) { f.need = k; hzScRefresh(); hzScToast(m, true); };
   if (!f.date) { need("date", "Pick your night."); return; }
   if (!to) { need("to", HZ_SC.users && HZ_SC.users.length ? "Pick who is covering." : "The member list hasn't loaded yet – close the form and open it again."); return; }
-  if (f.type === "swap" && !f.swapDate) { need("swap", "Pick their night you'll take."); return; }
+  if (f.type === "swap" && !f.swapDate) { need("swap", "Pick their night which you're taking."); return; }
   var clash = (HZ_SC.list || []).filter(function(c){ return c.fromUid === HZ_SC.uid && c.date === f.date && (c.status === "pending" || c.status === "accepted"); });
   if (clash.length) { hzScToast("You already have a change for " + hzScLabel(f.date) + " — cancel it first", true); return; }
   var d = hzScDate(f.date), data = { date: f.date, day: HZ_SC_DAYS[d.getDay()], fromUid: HZ_SC.uid, fromUnit: String(me.unit || "").toUpperCase(), fromName: ((me.firstName || "") + " " + (me.lastName || "")).trim(),
