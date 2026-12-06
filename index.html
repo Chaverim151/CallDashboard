@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.906">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.908">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -1978,6 +1978,7 @@ html body:not(#hzA):not(#hzB) .hz-live-st{font-size:.78rem;color:var(--gray)}
 html body:not(#hzA):not(#hzB) .hz-live-st.ok{color:#34c759}
 html body:not(#hzA):not(#hzB) .hz-live-st.bad{color:#e53935}
 .hz-live-lbl{text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff}
+.hz-live-lbl.sat{text-shadow:0 0 3px #000,0 0 3px #000,0 0 3px #000,0 0 2px #000}   /* 12.907: satellite view */
 </style>
 <style id="hz-pick-look">/* 12.842 (Sam: "colorize" — the phone's own picker list is white): Night Watch boxes open an in-app black-and-gold list */
 html body select.hz-sc-in{pointer-events:none}
@@ -3405,7 +3406,7 @@ html[data-theme="basic"] .hz-tka-sel{color:#8a680f !important}</style>
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.906</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.908</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -15913,7 +15914,13 @@ function initVehBaseMap(fresh) {
     host.innerHTML = '<div style="padding:20px;color:#ff9090">Google Maps did not load. <button class="edit-mode-btn" onclick="initVehBaseMap()">Retry</button></div>'; return;
   }
   host.innerHTML = "";
-  vehBaseMapAdmin = new google.maps.Map(host, { center: orgCenter(), zoom: 12, mapTypeControl: false, streetViewControl: false, styles: [{ featureType: "poi", stylers: [{ visibility: "off" }] }] });
+  var _vbType = "hybrid"; try { _vbType = localStorage.getItem("hzVehMapType") || "hybrid"; } catch (e) {}
+  // 12.907 (Sam: "show the map in satellite view … or have a toggle between street view and satellite view"): opens in satellite
+  // (with street names); Street / Satellite buttons top-left; the last choice is remembered on this computer.
+  vehBaseMapAdmin = new google.maps.Map(host, { center: orgCenter(), zoom: 12, mapTypeId: _vbType, streetViewControl: false, styles: [{ featureType: "poi", stylers: [{ visibility: "off" }] }],
+    mapTypeControl: true, mapTypeControlOptions: { mapTypeIds: ["roadmap", "hybrid"], style: google.maps.MapTypeControlStyle.HORIZONTAL_BAR, position: google.maps.ControlPosition.TOP_LEFT } });
+  vehBaseMapAdmin.addListener("maptypeid_changed", function() { try { localStorage.setItem("hzVehMapType", vehBaseMapAdmin.getMapTypeId()); } catch (e) {} hzLiveRedraw(); });
+  vehBaseMapAdmin.addListener("zoom_changed", function() { hzLiveRedraw(); });
   google.maps.event.addListenerOnce(vehBaseMapAdmin, "idle", renderVehicleBasePins);
   renderVehicleBasePins();
   Object.keys(HZ_LIVE.marks).forEach(function(k) { HZ_LIVE.marks[k].mk.setMap(null); }); HZ_LIVE.marks = {}; HZ_LIVE.fitted = false; hzLiveTick(true);   // 12.903: live Samsara positions on this map
@@ -15931,7 +15938,7 @@ function hzLiveTick(now) {
   clearTimeout(HZ_LIVE.timer);
   var host = document.getElementById("veh-base-map"), on = document.getElementById("veh-live-on"), st = document.getElementById("veh-live-st");
   var showing = host && host.offsetWidth > 0 && !document.hidden && typeof vehBaseMapAdmin !== "undefined" && vehBaseMapAdmin;
-  if (on && !on.checked) { Object.keys(HZ_LIVE.marks).forEach(function(k) { HZ_LIVE.marks[k].mk.setMap(null); }); HZ_LIVE.marks = {}; if (st) { st.textContent = ""; st.className = "hz-live-st"; } return; }
+  if (on && !on.checked) { Object.keys(HZ_LIVE.marks).forEach(function(k) { HZ_LIVE.marks[k].mk.setMap(null); }); HZ_LIVE.marks = {}; HZ_LIVE.list = null; (vehBasePinsAdmin || []).forEach(function(p) { if (p.setVisible) p.setVisible(true); }); if (st) { st.textContent = ""; st.className = "hz-live-st"; } return; }
   if (!showing || HZ_LIVE.busy) { HZ_LIVE.timer = setTimeout(hzLiveTick, showing ? 30000 : 5000); return; }
   HZ_LIVE.busy = true; if (st && now) { st.textContent = "Finding the vehicles…"; st.className = "hz-live-st"; }
   hzRelayAny("samsaraAdmin", { action: "locations" }).then(function(r) {
@@ -15946,29 +15953,65 @@ function hzLiveTick(now) {
   });
 }
 window.hzLiveTick = hzLiveTick;
+// 12.907 (Sam: "when the vehicles are overlapping … show one vehicle with a list of both units … when they're at their base
+// location it should just show 902 and 903 at base. Same thing with the ERV"): vehicles whose pictures would overlap at the current
+// zoom share one picture, labelled with every unit; a vehicle within 150 m of its own home base reads "at base" and its 🏠 pin is
+// hidden while it sits there. Redrawn on every zoom and every 30-second update.
+function hzLiveKey(t) { return String(t || "").toUpperCase().replace(/^MC[-\s]*/, "").replace(/[^A-Z0-9]/g, ""); }
+function hzLiveMeters(a, b) { var R = 6371000, r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * R; }
+function hzLiveRedraw() { if (HZ_LIVE.list) hzLiveDraw(HZ_LIVE.list); }
 function hzLiveDraw(list) {
   var map = vehBaseMapAdmin; if (!map || !window.google || !google.maps) return;
-  var seen = {}, bounds = new google.maps.LatLngBounds();
-  list.forEach(function(v) {
-    seen[v.id] = 1;
-    var moving = v.mph != null && v.mph >= 3, label = v.fleet || v.name, pos = { lat: v.lat, lng: v.lng };
-    var pic = /^(MC-)?ERV/i.test(label) || /\berv\b/i.test(v.name || "") ? HZ_LIVE_IMG.erv : HZ_LIVE_IMG.amb, W = 56, H = Math.round(pic.h * W / pic.w);
+  HZ_LIVE.list = list;
+  var bases = HZ_LIVE.bases || [], sat = /hybrid|satellite/.test(map.getMapTypeId() || ""), zoom = map.getZoom() || 12, scale = 256 * Math.pow(2, zoom);
+  var bounds = new google.maps.LatLngBounds(), atBaseIds = {};
+  var items = list.filter(function(v) { return v.lat != null && v.lng != null; }).map(function(v) {
+    var label = v.fleet || v.name || "Vehicle", pos = { lat: +v.lat, lng: +v.lng }, k = hzLiveKey(label);
+    var base = bases.filter(function(b) { return hzLiveKey(b.id) === k; })[0];
+    if (!base) base = bases.filter(function(b) { return hzLiveMeters(pos, b) < 100; })[0];
+    var home = base && hzLiveMeters(pos, base) < 150;
+    if (home) atBaseIds[base.docId] = 1;
+    var sy = Math.sin(pos.lat * Math.PI / 180); sy = Math.min(Math.max(sy, -0.9999), 0.9999);
+    return { v: v, label: label, pos: pos, moving: v.mph != null && v.mph >= 3, home: home, erv: /^(MC-)?ERV/i.test(label) || /\berv\b/i.test(v.name || ""),
+      px: (pos.lng + 180) / 360 * scale, py: (0.5 - Math.log((1 + sy) / (1 - sy)) / (4 * Math.PI)) * scale };
+  });
+  // group pictures closer than ~50 px on screen
+  var groups = [];
+  items.forEach(function(it) {
+    var g = groups.filter(function(g) { return g.some(function(o) { return Math.abs(o.px - it.px) < 50 && Math.abs(o.py - it.py) < 40; }); })[0];
+    if (g) g.push(it); else groups.push([it]);
+  });
+  var keep = {};
+  groups.forEach(function(g) {
+    g.sort(function(a, b) { return a.label.localeCompare(b.label, undefined, { numeric: true }); });
+    var key = g.map(function(it) { return it.v.id; }).join("|"); keep[key] = 1;
+    var lat = 0, lng = 0; g.forEach(function(it) { lat += it.pos.lat; lng += it.pos.lng; bounds.extend(it.pos); });
+    var pos = { lat: lat / g.length, lng: lng / g.length };
+    var allErv = g.every(function(it) { return it.erv; }), pic = allErv ? HZ_LIVE_IMG.erv : HZ_LIVE_IMG.amb, W = 56, H = Math.round(pic.h * W / pic.w);
+    var homes = g.filter(function(it) { return it.home; }).map(function(it) { return it.label; });
+    var parts = g.filter(function(it) { return !it.home; }).map(function(it) { return it.label + (it.moving ? " · " + it.v.mph + " mph" : ""); });
+    if (homes.length) parts.push((homes.length > 1 ? homes.slice(0, -1).join(", ") + " & " + homes[homes.length - 1] : homes[0]) + " at base");
+    var text = parts.join("  –  "), anyMoving = g.some(function(it) { return it.moving && !it.home; });
     var icon = { url: pic.url, scaledSize: new google.maps.Size(W, H), anchor: new google.maps.Point(W / 2, H / 2), labelOrigin: new google.maps.Point(W / 2, H + 9) };
-    var ago = v.time ? Math.max(0, Math.round((Date.now() - Date.parse(v.time)) / 60000)) : null;
-    var html = '<div style="color:#111;font-family:sans-serif;font-size:12px;line-height:1.5"><b>' + escapeHtml(label) + '</b>' + (v.fleet && v.name !== v.fleet ? ' <span style="color:#666">(' + escapeHtml(v.name) + ' in Samsara)</span>' : '') + '<br>' +
-      (moving ? '🟢 Moving – ' + v.mph + ' mph' : '🟡 Stopped') + (v.place ? '<br>' + escapeHtml(v.place) : '') +
-      (v.time ? '<br><span style="color:#666">Position from ' + new Date(v.time).toLocaleTimeString([], { hourCycle: "h23", hour: "2-digit", minute: "2-digit" }) + (ago != null ? ' (' + (ago < 1 ? 'just now' : ago + ' min ago') + ')' : '') + '</span>' : '') + '</div>';
-    var m = HZ_LIVE.marks[v.id];
+    var html = '<div style="color:#111;font-family:sans-serif;font-size:12px;line-height:1.5">' + g.map(function(it) {
+      var v = it.v, ago = v.time ? Math.max(0, Math.round((Date.now() - Date.parse(v.time)) / 60000)) : null;
+      return '<div style="margin-bottom:6px"><b>' + escapeHtml(it.label) + '</b>' + (v.fleet && v.name && v.name !== v.fleet ? ' <span style="color:#666">(' + escapeHtml(v.name) + ' in Samsara)</span>' : '') + '<br>' +
+        (it.home ? '🏠 At base' : it.moving ? '🟢 Moving – ' + v.mph + ' mph' : '🟡 Stopped') + (v.place && !it.home ? '<br>' + escapeHtml(v.place) : '') +
+        (v.time ? '<br><span style="color:#666">Position from ' + new Date(v.time).toLocaleTimeString([], { hourCycle: "h23", hour: "2-digit", minute: "2-digit" }) + (ago != null ? ' (' + (ago < 1 ? 'just now' : ago + ' min ago') + ')' : '') + '</span>' : '') + '</div>';
+    }).join("") + '</div>';
+    var m = HZ_LIVE.marks[key];
     if (!m) {
-      m = HZ_LIVE.marks[v.id] = { mk: new google.maps.Marker({ map: map, position: pos, zIndex: 20 }), info: new google.maps.InfoWindow() };
+      m = HZ_LIVE.marks[key] = { mk: new google.maps.Marker({ map: map, position: pos, zIndex: 20 }), info: new google.maps.InfoWindow() };
       m.mk.addListener("click", function() { m.info.open(map, m.mk); });
     }
-    m.mk.setPosition(pos); m.mk.setIcon(icon); m.mk.setTitle(label + (moving ? " – " + v.mph + " mph" : " – stopped"));
-    m.mk.setLabel({ text: label + (moving ? " · " + v.mph + " mph" : ""), color: moving ? "#0a7d2c" : "#000", fontSize: "12px", fontWeight: "800", className: "hz-live-lbl" }); m.info.setContent(html);
-    bounds.extend(pos);
+    m.mk.setPosition(pos); m.mk.setIcon(icon); m.mk.setTitle(text);
+    m.mk.setLabel({ text: text, color: anyMoving ? (sat ? "#5cff8a" : "#0a7d2c") : (sat ? "#fff" : "#000"), fontSize: "12px", fontWeight: "800", className: "hz-live-lbl" + (sat ? " sat" : "") });
+    m.info.setContent(html);
   });
-  Object.keys(HZ_LIVE.marks).forEach(function(k) { if (!seen[k]) { HZ_LIVE.marks[k].mk.setMap(null); delete HZ_LIVE.marks[k]; } });
-  if (!HZ_LIVE.fitted && list.length) { HZ_LIVE.fitted = true; (vehBasePinsAdmin || []).forEach(function(p) { if (p.getPosition) bounds.extend(p.getPosition()); }); map.fitBounds(bounds, 40); if (list.length === 1 && map.getZoom() > 15) map.setZoom(15); }
+  Object.keys(HZ_LIVE.marks).forEach(function(k) { if (!keep[k]) { HZ_LIVE.marks[k].mk.setMap(null); delete HZ_LIVE.marks[k]; } });
+  // hide the 🏠 pin of a vehicle that is sitting at its base (it shows again when the vehicle leaves)
+  (vehBasePinsAdmin || []).forEach(function(p, i) { var b = bases[i]; if (b && p.setVisible) p.setVisible(!atBaseIds[b.docId]); });
+  if (!HZ_LIVE.fitted && items.length) { HZ_LIVE.fitted = true; (vehBasePinsAdmin || []).forEach(function(p) { if (p.getPosition) bounds.extend(p.getPosition()); }); map.fitBounds(bounds, 40); if (items.length === 1 && map.getZoom() > 15) map.setZoom(15); }
 }
 document.addEventListener("visibilitychange", function() { if (!document.hidden && document.getElementById("veh-base-map")) hzLiveTick(); });
 function homeBaseEditor(v) {
@@ -16047,15 +16090,22 @@ function loadVehiclesList() {
     vehicles.forEach(function(v) {
       var ab = bags.filter(function(b) { return b.assignedTo === v.id; });
       var ub = bags.filter(function(b) { return !b.assignedTo; });
-      var bagRows = ab.length ? ab.map(function(b) { return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px"><span>🎒</span><span style="font-family:\'Oswald\',sans-serif;font-size:0.8rem;color:var(--gold-light)">' + b.id + '</span>' + (b.description ? '<span style="font-size:0.72rem;color:var(--gray)">' + b.description + '</span>' : '') + '<button onclick="unassignBag(\'' + b.docId + '\')" style="margin-left:auto;background:rgba(224,85,85,0.1);border:1px solid rgba(224,85,85,0.25);border-radius:4px;color:#ff9090;font-size:0.68rem;padding:2px 7px;cursor:pointer">Unassign</button></div>'; }).join("") : '<div style="font-size:0.75rem;color:var(--gray);margin-bottom:5px">No bags assigned</div>';
-      var assignDrop = ub.length ? '<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><select id="assign-bag-' + v.docId + '" style="flex:1;background:rgba(255,255,255,0.06);border:1px solid var(--card-border);border-radius:6px;padding:6px 10px;color:var(--white);font-family:\'Source Sans 3\',sans-serif;font-size:0.8rem;outline:none"><option value="">Assign a bag…</option>' + ub.map(function(b) { return '<option value="' + b.docId + '">' + b.id + (b.description ? " — " + b.description : "") + '</option>'; }).join("") + '</select><button onclick="assignBag(\'' + v.id + '\',\'' + v.docId + '\')" class="card-save-btn" style="padding:6px 12px;font-size:0.76rem;white-space:nowrap">+ Assign</button></div>' : "";
+      // 12.907 (Sam): change the bag straight from a dropdown — pick a bag and it is assigned (the old one comes off).
+      var bagSel = function(cur) {
+        var opts = '<option value=""' + (cur ? '' : ' selected') + '>' + (cur ? '— No bag (take off) —' : '— No bag —') + '</option>';
+        if (cur) opts += '<option value="' + cur.docId + '" selected>' + escapeHtml(cur.id + (cur.description ? ' – ' + cur.description : '')) + '</option>';
+        opts += ub.map(function(b) { return '<option value="' + b.docId + '">' + escapeHtml(b.id + (b.description ? ' – ' + b.description : '')) + '</option>'; }).join('');
+        return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span>🎒</span><select class="hz-bag-sel" onchange="swapBag(\'' + v.id + '\',\'' + (cur ? cur.docId : '') + '\',this.value)" style="flex:1;background:#000;border:1px solid var(--gold,#c9a227);border-radius:6px;padding:6px 10px;color:var(--gold-light,#e8c766);font-family:\'Source Sans 3\',sans-serif;font-size:0.82rem;outline:none">' + opts + '</select></div>';
+      };
+      var bagRows = ab.length ? ab.map(bagSel).join('') : bagSel(null);
+      var assignDrop = "";
       html += '<div style="padding:14px 16px;border-bottom:1px solid rgba(255,255,255,0.06)">' +
         '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><span style="font-size:1.2rem">🚑</span><div style="flex:1"><div style="font-family:\'Oswald\',sans-serif;font-size:0.95rem;color:var(--white)">' + escapeHtml(v.id) + '</div>' + (v.description ? '<div style="font-size:0.72rem;color:var(--gray)">' + escapeHtml(v.description) + '</div>' : '') + '</div><button onclick="renameVehicle(\'' + v.docId + '\')" class="edit-mode-btn" title="Rename" style="margin:0 6px 0 0;padding:5px 10px;font-size:0.72rem">✏️ Rename</button><button onclick="deleteVehicle(\'' + v.docId + '\')" class="del-btn" title="Delete" aria-label="Delete" style="margin:0;padding:6px 8px;display:inline-flex;align-items:center;justify-content:center;line-height:0"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></div>' +
         '<div style="padding-left:28px">' + bagRows + homeBaseEditor(v) +
         assignDrop + '</div></div>';
     });
     var unassigned = bags.filter(function(b) { return !b.assignedTo; });
-    if (unassigned.length) { html += '<div style="padding:12px 16px;border-bottom:1px solid rgba(255,255,255,0.06)"><div style="font-size:0.68rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--gray);margin-bottom:8px">Unassigned Bags</div>' + unassigned.map(function(b) { return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px"><span>🎒</span><span style="font-family:\'Oswald\',sans-serif;font-size:0.85rem;color:var(--white)">' + b.id + '</span>' + (b.description ? '<span style="font-size:0.72rem;color:var(--gray)">' + b.description + '</span>' : '') + '<button onclick="renameVehicle(\'' + b.docId + '\')" class="edit-mode-btn" title="Rename" style="margin:0 6px 0 auto;padding:5px 10px;font-size:0.72rem">✏️ Rename</button><button onclick="deleteVehicle(\'' + b.docId + '\')" class="del-btn" title="Delete" aria-label="Delete" style="margin-left:0;padding:6px 8px;display:inline-flex;align-items:center;justify-content:center;line-height:0"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></div>'; }).join("") + '</div>'; }
+    /* 12.907 (Sam): Unassigned Bags list removed from this page; bags still show in each vehicle's Assign a bag list */
     if (others.length) { html += '<div style="padding:12px 16px"><div style="font-size:0.68rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--gray);margin-bottom:8px">Other</div>' + others.map(function(v) { return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px"><span>📋</span><span style="font-family:\'Oswald\',sans-serif;font-size:0.85rem;color:var(--white)">' + escapeHtml(v.id) + '</span>' + (v.description ? '<span style="font-size:0.72rem;color:var(--gray)">' + escapeHtml(v.description) + '</span>' : '') + '<button onclick="renameVehicle(\'' + v.docId + '\')" class="edit-mode-btn" title="Rename" style="margin:0 6px 0 auto;padding:5px 10px;font-size:0.72rem">✏️ Rename</button><button onclick="deleteVehicle(\'' + v.docId + '\')" class="del-btn" title="Delete" aria-label="Delete" style="margin-left:0;padding:6px 8px;display:inline-flex;align-items:center;justify-content:center;line-height:0"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></div>'; }).join("") + '</div>'; }
     html += '</div>'; el.innerHTML = html;
   });
@@ -16063,6 +16113,13 @@ function loadVehiclesList() {
 function assignBag(vehicleId, vehicleDocId) {
   var sel = document.getElementById("assign-bag-" + vehicleDocId); if (!sel || !sel.value) return;
   db.collection("vehicles").doc(sel.value).set({ assignedTo: vehicleId }, { merge: true }).then(function() { showToast("🎒 Bag assigned to " + vehicleId); loadVehiclesList(); loadTicketUnitDropdown(); }).catch(function(e) { showToast("Error: " + e.message, true); });
+}
+function swapBag(vehicleId, oldDocId, newDocId) {   // 12.907 (Sam): dropdown swap
+  if (oldDocId === newDocId) return;
+  var b = db.batch();
+  if (oldDocId) b.set(db.collection("vehicles").doc(oldDocId), { assignedTo: null }, { merge: true });
+  if (newDocId) b.set(db.collection("vehicles").doc(newDocId), { assignedTo: vehicleId }, { merge: true });
+  b.commit().then(function() { showToast(newDocId ? "🎒 Bag assigned to " + vehicleId : "Bag taken off " + vehicleId); loadVehiclesList(); if (typeof loadTicketUnitDropdown === "function") loadTicketUnitDropdown(); }).catch(function(e) { showToast("Error: " + e.message, true); });
 }
 function unassignBag(bagDocId) {
   db.collection("vehicles").doc(bagDocId).set({ assignedTo: null }, { merge: true }).then(function() { showToast("Bag unassigned"); loadVehiclesList(); loadTicketUnitDropdown(); }).catch(function(e) { showToast("Error: " + e.message, true); });
@@ -19518,6 +19575,7 @@ function renderVehicleBasePins() {
     });
     drawBasePins(ddMap, bases, vehBasePins);
     drawBasePins(vehBaseMapAdmin, bases, vehBasePinsAdmin, true);
+    HZ_LIVE.bases = bases; hzLiveRedraw();   // 12.907: lets the live map say "at base" and hide the 🏠 pin under it
   }).catch(function(){});
 }
 function drawBasePins(map, bases, store, fit) {
@@ -23035,7 +23093,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.906";
+var DESKTOP_VERSION = "12.908";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
