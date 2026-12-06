@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.374"; window.M_BUILD = BUILD;
+  var BUILD = "9.375"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -2657,6 +2657,7 @@ function hzApplyTileAccess(isAdmin, roles) {
     var allowed = HZ_TILE_ACCESS[sec]; if (!Array.isArray(allowed)) return;
     var ok = allowed.some(function(r) { return mine.indexOf(String(r).toLowerCase()) !== -1; });
     if (ok && typeof hzTilePermOk === "function" && !hzTilePermOk(sec)) ok = false;   // 12.568 / 9.92: a saved Control & Access permission also gates its tile
+    window.HZ_TILE_DENY = window.HZ_TILE_DENY || {}; window.HZ_TILE_DENY[sec] = !ok;   // 12.911 / 9.375: group tiles set to Hidden stay hidden
     document.querySelectorAll('.m-tile[data-sec="' + sec + '"], .big-btn[data-sec="' + sec + '"]').forEach(function(t) { t.style.display = ok ? "" : "none"; });
   });
 }
@@ -2667,6 +2668,7 @@ function hzGroupTiles() {
   var changed = false;
   Object.keys(HZ_TILE_GROUPS).forEach(function(g) {
     var t = grid.querySelector('[data-sec="' + g + '"]'); if (!t) return;
+    if (window.HZ_TILE_DENY && window.HZ_TILE_DENY[g]) { if (t.style.display !== "none") { t.style.display = "none"; changed = true; } t.removeAttribute("data-hz-grp-hid"); return; }   // 12.911 / 9.375 (Sam): role set to Hidden
     var any = HZ_TILE_GROUPS[g].some(function(k) { return Array.prototype.some.call(document.querySelectorAll('.page [data-sec="' + k + '"]'), function(e) { return e.style.display !== "none" && !e.hasAttribute("data-hz-promo") && !e.classList.contains("hz-promo-src"); }); });   // 9.90 / 12.566: tiles moved to their own home tile don't keep the group tile up
     if (!any) { var gp = document.getElementById((document.getElementById("m-home-grid") ? "m-pg-" : "pg-") + g); if (gp) any = Array.prototype.some.call(gp.querySelectorAll("[data-hz-promo]"), function(e) { return e.style.display !== "none"; }); }   // 12.569: tiles moved INTO this group
     if (!any && t.style.display !== "none") { t.style.display = "none"; t.setAttribute("data-hz-grp-hid", "1"); changed = true; }
@@ -18329,7 +18331,13 @@ function hzTkaAssign(id, reopen) {
   css.textContent = '[data-sec="cjcad"]:not(.hz-cj-on){display:none !important}.hz-cj-ic{height:1.3em;width:auto;display:inline-block;vertical-align:middle;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}';   // 12.348: Hatzolah Central Jersey shield as the icon
   (document.head || document.documentElement).appendChild(css);
   function me() { return (typeof mMe !== "undefined" && mMe && mMe.unit) ? mMe : (typeof hzMe !== "undefined" && hzMe ? hzMe : {}); }
-  function apply() { var on = me().cjCadAccess === true; document.querySelectorAll('[data-sec="cjcad"]').forEach(function(t) { if (t.classList.contains("hz-cj-on") !== on) t.classList.toggle("hz-cj-on", on); var want = on ? "" : "none"; if (t.style.display !== want) t.style.display = want; }); }   // inline too, so the home "More" count leaves it out
+  function roleOk() {   // 12.911 / 9.375 (Sam): a role set to Hidden in Tiles and Permissions doesn't get CJ CAD, even if ticked (admins always do)
+    var acc = typeof HZ_TILE_ACCESS !== "undefined" && HZ_TILE_ACCESS && HZ_TILE_ACCESS.cjcad; if (!Array.isArray(acc)) return true;
+    var m = me(), rs = (Array.isArray(m.roles) ? m.roles : []).concat([m.role || ""]).map(function(x) { return String(x || "").toLowerCase(); }).filter(Boolean);
+    if (m.isAdmin === true || rs.indexOf("admin") !== -1) return true;
+    var a = acc.map(function(x) { return String(x).toLowerCase(); }); return rs.some(function(r) { return a.indexOf(r) !== -1; });
+  }
+  function apply() { var on = me().cjCadAccess === true && roleOk(); document.querySelectorAll('[data-sec="cjcad"]').forEach(function(t) { if (t.classList.contains("hz-cj-on") !== on) t.classList.toggle("hz-cj-on", on); var want = on ? "" : "none"; if (t.style.display !== want) t.style.display = want; }); }   // inline too, so the home "More" count leaves it out
   window.hzCjApply = apply;
   setInterval(apply, 1500); document.addEventListener("DOMContentLoaded", apply);
 })();
