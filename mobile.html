@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.346"; window.M_BUILD = BUILD;
+  var BUILD = "9.348"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -836,6 +836,11 @@ html body:not(#hzA):not(#hzB):not(#hzC) #hz-sc-form label:not(.hz-sc-radio){font
 html body #m-pg-shifts > .hz-sc-slot{flex:0 0 auto;min-height:0;max-height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 html body #m-pg-shifts > .hz-sc-slot.hz-sc-openslot{flex:1 1 auto;padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
 html body:not(#hzA):not(#hzB):not(#hzC) #hz-sc-form .hz-sc-foot{margin-top:14px !important}
+html body:not(#hzA):not(#hzB):not(#hzC) .hz-sc .hz-sc-err.hz-sc-err,html body:not(#hzA):not(#hzB):not(#hzC) #hz-sc-form .hz-sc-err{color:#e53935 !important;-webkit-text-fill-color:#e53935 !important;font-weight:600}   /* 12.859 (Sam): messages in red, not pink */
+html body:not(#hzA):not(#hzB):not(#hzC) #hz-sc-form .hz-sc-in.hz-sc-in.hz-sc-in.hz-sc-errbox{color:#e53935 !important;-webkit-text-fill-color:#e53935 !important;border-color:#e53935 !important}
+#hz-pick .hz-pick-o.ph.err{color:#e53935;-webkit-text-fill-color:#e53935}
+html body:not(#hzA):not(#hzB):not(#hzC) .hz-sc .hz-sc-pill.bad{color:#e53935 !important;-webkit-text-fill-color:#e53935 !important;border-color:#e53935 !important}
+html body:not(#hzA):not(#hzB):not(#hzC) .hz-sc .hz-sc-btn.red{background:#c62828 !important;color:#fff !important;-webkit-text-fill-color:#fff !important;border-color:#c62828 !important}
 html body:not(#hzA):not(#hzB):not(#hzC) .hz-sc.hz-sc-formopen > #hz-sc-form{margin-top:0 !important;border-top:0 !important;padding-top:4px !important}   /* 12.854 (Sam): space under Submit / Cancel */
 html body:not(#hzA):not(#hzB):not(#hzC) #hz-sc-form > .hz-sc-sub{font-size:1.45rem !important;letter-spacing:.06em !important;margin-bottom:6px !important}   /* 12.851 (Sam): the form heading larger */
 html body:not(#hzA):not(#hzB):not(#hzC) .hz-sc .hz-sc-btn.hz-sc-open{font-size:1.15rem !important;padding:15px 22px !important;border-width:2px !important;border-radius:12px !important;min-width:min(100%,320px)}
@@ -866,7 +871,7 @@ html body select.hz-sc-in{pointer-events:none}
     var o = document.createElement("div"); o.id = "hz-pick";
     var h = '<div class="hz-pick-box" role="dialog" aria-label="' + esc(labelOf(sel)) + '"><div class="hz-pick-h"><b>' + esc(labelOf(sel)) + '</b><button type="button" class="hz-pick-x">✕ Close</button></div><div class="hz-pick-l">';
     [].forEach.call(sel.options, function(op, i) { if (op.disabled && !op.value) return;
-      h += '<button type="button" class="hz-pick-o' + (op.value === sel.value && op.value ? ' on' : '') + (!op.value ? ' ph' : '') + '" data-i="' + i + '">' + esc(op.text) + '</button>'; });
+      h += '<button type="button" class="hz-pick-o' + (op.value === sel.value && op.value ? ' on' : '') + (!op.value ? ' ph' : '') + (!op.value && /^Couldn/.test(op.text) ? ' err' : '') + '" data-i="' + i + '">' + esc(op.text) + '</button>'; });
     o.innerHTML = h + '</div></div>';
     o.addEventListener("click", function(e) {
       var b = e.target.closest(".hz-pick-o"); if (b) { var i = +b.getAttribute("data-i"); o.remove(); if (sel.selectedIndex !== i) { sel.selectedIndex = i; sel.dispatchEvent(new Event("change", { bubbles: true })); } return; }
@@ -879,6 +884,10 @@ html body select.hz-sc-in{pointer-events:none}
     if (document.getElementById("hz-pick")) return;
     var x = e.clientX, y = e.clientY, hit = null;
     [].some.call(document.querySelectorAll("select.hz-sc-in"), function(s) { if (s.disabled || !s.offsetParent) return false; var r = s.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { hit = s; return true; } return false; });
+    // 12.860 (Sam: a tap on OK of the "Pick your night" message opened the member list behind it): only when the tap really
+    // landed on the box — the thing tapped must be what holds the box, not a button or message drawn on top of it
+    if (hit && e.target && e.target !== hit && !(e.target.contains && e.target.contains(hit))) hit = null;
+    if (hit && document.querySelector(".hz-dlg, #hz-dlg, .hz-dlg-wrap")) hit = null;
     if (hit) { e.preventDefault(); e.stopPropagation(); hzPickOpen(hit); }
   }, true);
 })();
@@ -16542,11 +16551,11 @@ function hzScFormHtml() {
   var opt = function(v, l, cur){ return '<option value="' + hzScEsc(v) + '"' + (v === cur ? ' selected' : '') + '>' + hzScEsc(l) + '</option>'; };
   return '<div class="hz-sc-form" id="hz-sc-form"><div class="hz-sc-sub" style="margin-top:0">Submit a Coverage Change</div><div class="hz-sc-muted" style="margin-bottom:4px">Please confirm the change with the other unit before submitting this request.</div>'
     + '<label>My night</label><select class="hz-sc-in' + (f.need === "date" ? ' need' : '') + '" onchange="HZ_SC.form.date=this.value;HZ_SC.form.need=\'\';hzScRefresh()">' + opt("", "Pick a night…", f.date) + my.map(function(d){ return opt(d, hzScLabel(d), f.date); }).join("") + '</select>'
-    + '<label>Who is covering</label><select class="hz-sc-in' + (f.need === "to" ? ' need' : '') + '" onchange="HZ_SC.form.to=this.value;HZ_SC.form.swapDate=\'\';HZ_SC.form.need=\'\';hzScRefresh()">' + opt("", HZ_SC.users && HZ_SC.users.length ? "Pick a member…" : HZ_SC.usersErr ? "Couldn't load members – close and try again" : "Loading members…", f.to) + (HZ_SC.users || []).map(function(u){ return opt(u.uid, u.unit + (u.name ? " — " + u.name : ""), f.to); }).join("") + '</select>'
+    + '<label>Who is covering</label><select class="hz-sc-in' + (f.need === "to" ? ' need' : '') + (!(HZ_SC.users && HZ_SC.users.length) && HZ_SC.usersErr ? ' hz-sc-errbox' : '') + '" onchange="HZ_SC.form.to=this.value;HZ_SC.form.swapDate=\'\';HZ_SC.form.need=\'\';hzScRefresh()">' + opt("", HZ_SC.users && HZ_SC.users.length ? "Pick a member…" : HZ_SC.usersErr ? "Couldn't load members – close and try again" : "Loading members…", f.to) + (HZ_SC.users || []).map(function(u){ return opt(u.uid, u.unit + (u.name ? " — " + u.name : ""), f.to); }).join("") + '</select>'
     + '<label>Type</label><div class="hz-sc-row hz-sc-types" style="margin:0">'
     + '<label class="hz-sc-radio hz-sc-big' + (f.type === "cover" ? ' on' : '') + '"><input type="radio" name="hz-sc-type" ' + (f.type === "cover" ? "checked" : "") + ' onchange="HZ_SC.form.type=\'cover\';hzScRefresh()">Cover</label>'
     + '<label class="hz-sc-radio hz-sc-big' + (f.type === "swap" ? ' on' : '') + '"><input type="radio" name="hz-sc-type" ' + (f.type === "swap" ? "checked" : "") + ' onchange="HZ_SC.form.type=\'swap\';hzScRefresh()">Swap</label></div>'
-    + (f.type === "swap" ? '<label>Their night which I’m taking</label>' + (to ? (theirs.length ? '<select class="hz-sc-in' + (f.need === "swap" ? ' need' : '') + '" onchange="HZ_SC.form.swapDate=this.value;HZ_SC.form.need=\'\';hzScRefresh()">' + opt("", "Pick their night…", f.swapDate) + theirs.map(function(d){ return opt(d, hzScLabel(d), f.swapDate); }).join("") + '</select>' : '<div class="hz-sc-muted">' + hzScEsc(to.unit) + ' has no nights in the next 4 weeks — choose Cover instead.</div>') : '<div class="hz-sc-muted">Pick who is covering first.</div>') : '')
+    + (f.type === "swap" ? '<label>Their night which I’m taking</label>' + (to ? (theirs.length ? '<select class="hz-sc-in' + (f.need === "swap" ? ' need' : '') + '" onchange="HZ_SC.form.swapDate=this.value;HZ_SC.form.need=\'\';hzScRefresh()">' + opt("", "Pick their night…", f.swapDate) + theirs.map(function(d){ return opt(d, hzScLabel(d), f.swapDate); }).join("") + '</select>' : '<div class="hz-sc-muted hz-sc-err">' + hzScEsc(to.unit) + ' has no nights in the next 4 weeks — choose Cover instead.</div>') : '<div class="hz-sc-muted hz-sc-err">Pick who is covering first.</div>') : '')
     // 12.856 (Sam: "you can remove the NOTE field too")
     + '<div class="hz-sc-row hz-sc-actions"><button class="hz-sc-btn go hz-sc-submit" onclick="hzScSubmit()">Submit</button><button class="hz-sc-btn hz-sc-cancel" onclick="hzScCloseForm()">Cancel</button></div>'
     + '<div class="hz-sc-muted hz-sc-foot">The change will show on the Night Watch schedule after the other unit accepts the change.</div></div>';
