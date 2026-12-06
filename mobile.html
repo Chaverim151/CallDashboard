@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.355"; window.M_BUILD = BUILD;
+  var BUILD = "9.358"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -845,6 +845,10 @@ html body:not(#hzA):not(#hzB):not(#hzC) .hz-sc .hz-sc-btn.red{background:#c62828
 html body:not(#hzA):not(#hzB):not(#hzC) .hz-sc.hz-sc-formopen > #hz-sc-form{margin-top:0 !important;border-top:0 !important;padding-top:4px !important}   /* 12.854 (Sam): space under Submit / Cancel */
 html body:not(#hzA):not(#hzB):not(#hzC) #hz-sc-form > .hz-sc-sub{font-size:1.45rem !important;letter-spacing:.06em !important;margin-bottom:6px !important}   /* 12.851 (Sam): the form heading larger */
 html body:not(#hzA):not(#hzB):not(#hzC) .hz-sc .hz-sc-btn.hz-sc-open{font-size:1.15rem !important;padding:15px 22px !important;border-width:2px !important;border-radius:12px !important;min-width:min(100%,320px)}
+</style>
+<style id="hz-rig-oos-look">/* 12.869 (Sam: "make these gold boxes that accept black text"): the out-of-service Why / Notes boxes are gold with black text */
+html[data-theme] body:not(#hzA):not(#hzB):not(#hzC) #m-rig-reason.hz-x,html body:not(#hzA):not(#hzB):not(#hzC) #m-rig-reason,html body:not(#hzA):not(#hzB):not(#hzC) #m-rig-notes{background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000 !important;border:2px solid #d4a017 !important;caret-color:#000 !important}
+html body:not(#hzA):not(#hzB):not(#hzC) #m-rig-reason::placeholder,html body:not(#hzA):not(#hzB):not(#hzC) #m-rig-notes::placeholder{color:rgba(0,0,0,.55) !important;-webkit-text-fill-color:rgba(0,0,0,.55) !important}
 </style>
 <style id="hz-pick-look">/* 12.842 (Sam: "colorize" — the phone's own picker list is white): Night Watch boxes open an in-app black-and-gold list */
 html body select.hz-sc-in{pointer-events:none}
@@ -6590,7 +6594,8 @@ function mDashUpdateCalls(calls) {
   var n = calls.length, c = document.getElementById("m-dash-calls-count"), sub = document.getElementById("m-dash-calls-sub");
   if (c) { c.textContent = n; c.className = "m-dash-badge" + (n ? " hot" : ""); }
   if (sub) {
-    if (!n) sub.textContent = "No active calls";
+    sub.style.display = n ? "" : "none";   // 12.870 (Sam): no "No active calls" line — the 0 says it
+    if (!n) sub.textContent = "";
     else { var top = calls[0], where = mPoiName(top.address) || (mCleanAddress(top.address) || "").split(",")[0];
       var mins = top.createdAt ? Math.max(0, Math.round((Date.now() - new Date(top.createdAt).getTime()) / 60000)) : null;
       sub.textContent = "Newest: " + where + (mins !== null ? " – " + (mins < 60 ? mins + " min ago" : Math.floor(mins / 60) + " h ago") : ""); }
@@ -6630,7 +6635,7 @@ function mDashUpdateRigs() {
   var c = { in: 0, busy: 0, out: 0 };
   mRigStatusDocs.forEach(function(v) { c[mRigState(v).s]++; });
   var sub = document.getElementById("m-dash-rigs-sub");
-  if (sub) sub.textContent = c.in + " available – " + c.busy + " on a call – " + c.out + " out of service";
+  if (sub) sub.innerHTML = c.in + " available – " + c.busy + " on a call – " + '<span class="hz-rig-oosn" style="color:' + (c.out ? '#e53935' : '#34c759') + ' !important;-webkit-text-fill-color:' + (c.out ? '#e53935' : '#34c759') + '">' + c.out + ' out of service</span>';   // 12.870 (Sam): "0 out of service" green (red when any are out)
   ["m-dash-rigs-oos", "desk-rigs-oos"].forEach(function(id) { var b = document.getElementById(id); if (b) { b.textContent = c.out; b.style.display = c.out ? "" : "none"; } });
 }
 // "Who took it out of service?": one tile per unit on the roster (tap to pick), a search box when the
@@ -14095,7 +14100,7 @@ function mCloseAllSheets() {
       </button>
       <button class="m-dash-row m-dash-new" data-hz-tile="newcall" onclick="mOpenNewCallForm()">
         <span class="m-dash-ic">🚑</span>
-        <span class="m-dash-txt"><span class="m-dash-t">New Call</span><span class="m-dash-s">Start a call and dispatch units</span></span>
+        <span class="m-dash-txt"><span class="m-dash-t">New Call</span></span>
         <span class="m-dash-go">›</span>
       </button>
       <button class="m-dash-row" id="m-dash-rigs" data-hz-tile="rigstatus" onclick="mDispView('rigs')">
@@ -18440,13 +18445,14 @@ function hzDialog(o) {
   return new Promise(function(resolve) {
     var wrap = document.createElement("div"); wrap.className = "hz-dlg"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
     var danger = o.kind === "confirm" && /\b(delete|remove|clear|cancel|deny|reset|wipe|discard|erase|sign out|log out|undo|revoke|kick|out of service)\b/i.test(String(o.msg || ""));
-    if (danger && /^Cancel this (request|swap|cover) for /.test(String(o.msg || ""))) danger = false;   // 12.865 (Sam): Night Watch "Cancel this request?" Yes in the regular colour
-    var okText = o.okText || (o.kind === "alert" ? "OK" : o.kind === "answer" ? "Yes" : danger ? "Yes" : "OK");
+    var plain = danger && /^Cancel this (request|swap|cover) for /.test(String(o.msg || ""));   // 12.868 (Sam): Night Watch "Cancel this request?" — Yes black with gold, like Cancel
+    if (plain) danger = false;
+    var okText = o.okText || (o.kind === "alert" ? "OK" : o.kind === "answer" ? "Yes" : (danger || plain) ? "Yes" : "OK");
     var noText = o.noText || (o.kind === "answer" ? "No" : "Cancel");
     wrap.innerHTML = '<div class="hz-dlg-box"><div class="hz-dlg-msg">' + hzDlgEsc(o.msg) + '</div>' +
       (o.kind === "prompt" ? '<input class="hz-dlg-in" type="text" autocomplete="off">' : "") +
       '<div class="hz-dlg-row">' + (o.kind === "alert" ? "" : '<button type="button" class="hz-dlg-no">' + hzDlgEsc(noText) + '</button>') +
-      '<button type="button" class="hz-dlg-ok' + (danger ? " hz-dlg-danger" : "") + '">' + hzDlgEsc(okText) + '</button></div></div>';
+      '<button type="button" class="hz-dlg-ok' + (danger ? " hz-dlg-danger" : "") + (plain ? " hz-dlg-plain" : "") + '">' + hzDlgEsc(okText) + '</button></div></div>';
     var inp = wrap.querySelector(".hz-dlg-in"); if (inp) inp.value = o.def == null ? "" : String(o.def);
     var done = false;
     var finish = function(v) { if (done) return; done = true; wrap.remove(); window.removeEventListener("popstate", back); document.removeEventListener("keydown", key, true); resolve(v); };
@@ -18491,7 +18497,8 @@ window.alert = function(m) { hzDialog({ kind: "alert", msg: m }); };
     P + " .hz-dlg-row button{flex:1;min-height:48px;border-radius:10px;font-size:1rem;font-weight:800;cursor:pointer;box-shadow:none !important}" +
     P + " .hz-dlg-no{background:#000 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017;border:2px solid #d4a017 !important}" +
     P + " .hz-dlg-ok{background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000;border:2px solid #000 !important}" +
-    P + " .hz-dlg-ok.hz-dlg-danger{background:#c62828 !important;color:#fff !important;-webkit-text-fill-color:#fff;border-color:#c62828 !important}";
+    P + " .hz-dlg-ok.hz-dlg-danger{background:#c62828 !important;color:#fff !important;-webkit-text-fill-color:#fff;border-color:#c62828 !important}" +
+    P + " .hz-dlg-ok.hz-dlg-plain{background:#000 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017;border:2px solid #d4a017 !important}";
   (document.head || document.documentElement).appendChild(st);
 })();
 </script>
