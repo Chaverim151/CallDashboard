@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.366"; window.M_BUILD = BUILD;
+  var BUILD = "9.367"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -2623,8 +2623,11 @@ function hzTileDefault(sec, role) {
 }
 var HZ_TILE_ACCESS_ADMIN = false;   // 12.192 (Sam): the grid has an Admin column — admins follow it too
 function hzApplyTileAccess(isAdmin, roles) {
-  if (!HZ_TILE_ACCESS || (isAdmin && !HZ_TILE_ACCESS_ADMIN)) return;
-  var mine = isAdmin ? ["admin"] : (roles || []).map(function(r) { return String(r).toLowerCase(); });   // Sam (9.71): admins follow the Admin column only — nothing ticked = no tiles
+  if (!HZ_TILE_ACCESS) return;
+  // 12.889 / 9.367 (Sam: "remove the admin role in terms of tiles"): an admin sees the tiles their own roles see (Dispatcher, Responder…);
+  // an admin with no other role sees every tile
+  var mine = (roles || []).map(function(r) { return String(r).toLowerCase(); }).filter(function(r) { return r && r !== "admin"; });
+  if (isAdmin && !mine.length) return;   // Sam (9.71): admins follow the Admin column only — nothing ticked = no tiles
   Object.keys(HZ_TILE_ACCESS).forEach(function(sec) {
     var allowed = HZ_TILE_ACCESS[sec]; if (!Array.isArray(allowed)) return;
     var ok = allowed.some(function(r) { return mine.indexOf(String(r).toLowerCase()) !== -1; });
@@ -19442,8 +19445,7 @@ function hzTileDefaultPlace(k) { var sd = /^(tool|cad)-/.test(k) ? hzSubDef(k) :
 function hzSubVisible(k) {   // the tile grid's Shown / Hidden for a screen (nothing saved = shown, as today)
   var mov = hzMyTileOverride(k); if (mov) return mov !== "off";
   var ta = typeof HZ_TILE_ACCESS !== "undefined" ? HZ_TILE_ACCESS : null; if (!ta || !Array.isArray(ta[k])) return true;
-  var cols = hzPlaceCols(); if (cols[0] === "admin" && typeof HZ_TILE_ACCESS_ADMIN !== "undefined" && !HZ_TILE_ACCESS_ADMIN) return true;
-  var mine = hzMyRoles().indexOf("admin") !== -1 ? ["admin"] : hzMyRoles();
+  var mine = hzMyRoles().filter(function(r) { return r !== "admin"; }); if (!mine.length) return true;   // 12.889 / 9.367: admins follow their own roles
   return ta[k].some(function(r) { return mine.indexOf(String(r).toLowerCase()) !== -1; });
 }
 function hzSubInParent(k) { return hzSubVisible(k) && hzNodePlaces(k).indexOf(hzTileDefaultPlace(k)) !== -1; }   // still listed inside its tile for me?
