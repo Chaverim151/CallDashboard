@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.365"; window.M_BUILD = BUILD;
+  var BUILD = "9.366"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -19398,10 +19398,10 @@ function hzAccessReapply() {
 var HZ_TILE_OPENS = (function() { var m = {}; HZ_PERMS.forEach(function(p) { (p.opens || []).forEach(function(k) { (m[k] = m[k] || []).push(p.k); }); }); return m; })();
 var HZ_TILE_LEVEL = (function() { var m = {}; HZ_PERMS.forEach(function(p) { (p.screens || []).forEach(function(k) { (m[k] = m[k] || []).push(p.k); }); }); return m; })();
 function hzPlaceCols() {   // the tile-grid columns this member follows (titles → Responder; admins → Admin only)
-  var mine = hzMyRoles();
-  if (mine.indexOf("admin") !== -1) return ["admin"];
+  // 12.882 / 9.366 (Sam: "remove the admin role in terms of tile placement"): an admin's tiles go where their own roles put them
+  var mine = hzMyRoles().filter(function(r) { return r !== "admin"; }), seen = {};
   var tl = typeof hzTitleList === "function" ? hzTitleList() : [];
-  return mine.map(function(r) { return tl.indexOf(r) !== -1 ? "responder" : r; });
+  return mine.map(function(r) { return tl.indexOf(r) !== -1 ? "responder" : r; }).filter(function(r) { if (seen[r]) return false; seen[r] = 1; return true; });
 }
 // 9.94 / 12.570: the Access Codes lists live on the Access Codes page — that's their normal place (any tile can go in there too)
 var HZ_PLACE_PARENTS = { hospital: "codes", buildings: "codes", shuls: "codes", storage: "codes" };
@@ -19446,7 +19446,7 @@ function hzSubVisible(k) {   // the tile grid's Shown / Hidden for a screen (not
   var mine = hzMyRoles().indexOf("admin") !== -1 ? ["admin"] : hzMyRoles();
   return ta[k].some(function(r) { return mine.indexOf(String(r).toLowerCase()) !== -1; });
 }
-function hzSubInParent(k) { return hzSubVisible(k) && hzTilePlaceFor(k) === hzTileDefaultPlace(k); }   // still listed inside its tile for me?
+function hzSubInParent(k) { return hzSubVisible(k) && hzNodePlaces(k).indexOf(hzTileDefaultPlace(k)) !== -1; }   // still listed inside its tile for me?
 function hzSubTile(sd, grid) {   // a tile for a pulled-out screen, made like the others on this screen
   var tpl = (grid || hzHomeGrid()).querySelector('.m-tile[data-sec], .big-btn[data-sec]') || hzHomeGrid().querySelector('.m-tile[data-sec], .big-btn[data-sec]'); if (!tpl) return null;
   var t = tpl.cloneNode(true); t.removeAttribute("id"); t.querySelectorAll("[id]").forEach(function(e) { e.removeAttribute("id"); });
@@ -19487,6 +19487,36 @@ function hzTilePlaceFor(k) {
   if (found.indexOf("home") !== -1) return "home";   // several roles disagree: the home screen wins
   return found[0];
 }
+// 12.882 / 9.366 (Sam: "if the admin is both a dispatcher and responder they should see the tile in both locations"):
+// every place this member's roles give the tile (a role that can't see the tile doesn't count; a role with nothing saved = the usual place)
+function hzTilePlacesFor(k) {
+  var mov = hzMyTileOverride(k); if (mov && mov !== "off") return [mov];
+  var a = HZ_ACCESS || {}, pl = a.place || {}, tf = a.tileFormat || {}, folders = a.folders || {}, cols = hzPlaceCols(), def = hzTileDefaultPlace(k), out = [];
+  var ta = typeof HZ_TILE_ACCESS !== "undefined" ? HZ_TILE_ACCESS : null, tl = typeof hzTitleList === "function" ? hzTitleList() : [];
+  var sees = function(c) {
+    if (ta && Array.isArray(ta[k])) return ta[k].some(function(r) { r = String(r).toLowerCase(); return r === c || (c === "responder" && tl.indexOf(r) !== -1); });
+    return typeof hzTileDefault === "function" && !/^(tool|cad)-/.test(k) ? hzTileDefault(k, c) : true;
+  };
+  var use = cols.filter(sees); if (!use.length) use = cols;
+  use.forEach(function(c) {
+    var v = pl[c] && pl[c][k];
+    if (!v && tf[c] && tf[c][k] === "tile") v = "home";
+    if (v && /^f:/.test(v) && !folders[v.slice(2)]) v = "";
+    v = v || def; if (out.indexOf(v) === -1) out.push(v);
+  });
+  return out.length ? out : [def];
+}
+function hzNodePlaces(node) {
+  if (/^fld:/.test(node)) return [hzNodePlace(node)];
+  var def = hzTileDefaultPlace(node), out = [];
+  hzTilePlacesFor(node).forEach(function(pl) {
+    if (/^f:/.test(pl) && !(((HZ_ACCESS && HZ_ACCESS.folders) || {})[pl.slice(2)])) pl = def;
+    if (pl !== def && !hzPlaceSafe(node, pl)) pl = def;
+    if (out.indexOf(pl) === -1) out.push(pl);
+  });
+  return out.length ? out : [def];
+}
+window.hzTilePlacesFor = hzTilePlacesFor;
 function hzTileFormatFor(tile) { return hzTilePlaceFor(tile) === "home" ? "tile" : "group"; }   // (12.566 name)
 function hzHomeGrid() { return document.getElementById("m-home-grid") || document.getElementById("home-btn-grid"); }
 function hzIsPhone() { return !!document.getElementById("m-home-grid"); }
@@ -19549,23 +19579,28 @@ function hzTileFormatApply() {
     else if (mov) { if (src.style.display === "none") { src.setAttribute("data-hz-ushow", "1"); src.style.display = ""; } }
     if (mov !== "off" && src.hasAttribute("data-hz-uhid")) { src.removeAttribute("data-hz-uhid"); if (src.style.display === "none") src.style.display = ""; }
     if (!mov && src.hasAttribute("data-hz-ushow")) { src.removeAttribute("data-hz-ushow"); src.style.display = "none"; }
-    var place = hzNodePlace(k), def = hzTileDefaultPlace(k), hidden = src.style.display === "none", want = hostOf(place);
-    document.querySelectorAll('[data-hz-promo="' + k + '"]:not([data-hz-sub])').forEach(function(c) { if (!inPage(c) && (place === def || c.parentNode !== want)) c.parentNode.removeChild(c); });
-    if (place === def) { src.classList.remove("hz-promo-src"); return; }
-    if (!want && !/^(f:|p:)/.test(place)) { src.classList.remove("hz-promo-src"); return; }   // place not on this screen
-    src.classList.add("hz-promo-src");
-    if (!want) { add(place, k, !hidden); return; }
-    var copy = want.querySelector('[data-hz-promo="' + k + '"]:not([data-hz-sub])');
-    if (!copy) { copy = hzTileCopy(src, k); want.appendChild(copy); }
-    copy.style.display = hidden ? "none" : "";
+    // 12.882 / 9.366: a tile can be in several places at once (one per role this member has)
+    var def = hzTileDefaultPlace(k), hidden = src.style.display === "none", places = hzNodePlaces(k);
+    var others = places.filter(function(pl) { return pl !== def; }), wants = others.map(hostOf).filter(Boolean), elsewhere = false;
+    document.querySelectorAll('[data-hz-promo="' + k + '"]:not([data-hz-sub])').forEach(function(c) { if (!inPage(c) && wants.indexOf(c.parentNode) === -1) c.parentNode.removeChild(c); });
+    others.forEach(function(place) {
+      var want = hostOf(place);
+      if (!want) { if (/^(f:|p:)/.test(place)) { add(place, k, !hidden); elsewhere = true; } return; }   // a place not on this screen is skipped
+      var copy = want.querySelector('[data-hz-promo="' + k + '"]:not([data-hz-sub])');
+      if (!copy) { copy = hzTileCopy(src, k); want.appendChild(copy); }
+      copy.style.display = hidden ? "none" : ""; elsewhere = true;
+    });
+    if (places.indexOf(def) !== -1 || !elsewhere) src.classList.remove("hz-promo-src"); else src.classList.add("hz-promo-src");
   });
   // 2) screens inside a tile (Tools ▸ APGAR…)
   hzSubList().forEach(function(sd) {
-    var k = sd.k, place = hzNodePlace(k), def = hzTileDefaultPlace(k), v = hzSubVisible(k), want = hostOf(place);
-    document.querySelectorAll('[data-hz-sub="' + k + '"]').forEach(function(c) { if (!inPage(c) && (place === def || !v || c.parentNode !== want)) c.parentNode.removeChild(c); });
-    if (place === def || !v) return;
-    if (!want) { add(place, k, true); return; }
-    if (!want.querySelector('[data-hz-sub="' + k + '"]')) { var tl = hzSubTile(sd, want); if (tl) want.appendChild(tl); }
+    var k = sd.k, def = hzTileDefaultPlace(k), v = hzSubVisible(k), others = v ? hzNodePlaces(k).filter(function(pl) { return pl !== def; }) : [], wants = others.map(hostOf).filter(Boolean);
+    document.querySelectorAll('[data-hz-sub="' + k + '"]').forEach(function(c) { if (!inPage(c) && wants.indexOf(c.parentNode) === -1) c.parentNode.removeChild(c); });
+    others.forEach(function(place) {
+      var want = hostOf(place);
+      if (!want) { add(place, k, true); return; }
+      if (!want.querySelector('[data-hz-sub="' + k + '"]')) { var tl = hzSubTile(sd, want); if (tl) want.appendChild(tl); }
+    });
   });
   // 12.650: a CAD screen moved elsewhere (or hidden) for me leaves the CAD menu
   hzCadSubs().forEach(function(sd) { var r = hzCadRow(sd.id); if (r) r.classList.toggle("hz-cad-hid", !hzSubInParent(sd.k)); });
