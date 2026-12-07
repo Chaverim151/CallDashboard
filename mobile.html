@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.379"; window.M_BUILD = BUILD;
+  var BUILD = "9.380"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -14626,7 +14626,9 @@ function mCloseAllSheets() {
     try {
       fetch(location.pathname + "?_=" + Date.now(), { cache: "no-store", headers: { "Range": "bytes=0-16383" } })
         .then(function (r) { return r.text(); })
-        .then(function (txt) { var m = txt.match(rx); if (m && newer(m[1], mine)) show(m[1]); })
+        .then(function (txt) { var m = txt.match(rx);
+          if (!m) return fetch(location.pathname + "?_=" + Date.now() + "&full=1", { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (t2) { var m2 = t2.match(rx); if (m2 && newer(m2[1], mine)) show(m2[1]); });   // 12.923: some phones ignore the "first part only" request — read the whole file then
+          if (newer(m[1], mine)) show(m[1]); })
         .catch(function () {});
     } catch (e) {}
   }
@@ -14684,6 +14686,20 @@ function mCloseAllSheets() {
     } catch (e) { vUnsub = null; }
   }
   setInterval(function () { vListen(); vRecord(); }, 5000);
+  // 12.923 / 9.380 (Sam: "audit the blue bar situation"): the instant signal for PHONES only went out when an admin opened the new
+  // PHONE version — but uploads are usually checked on the computer, so phones were left to notice by themselves (iPhones pause
+  // that while asleep). Now an admin's app, on either side, also reads the OTHER app's newest version from GitHub and records it,
+  // so every open phone and computer gets the blue bar within seconds of an admin opening either one.
+  function vOther() {
+    if (!vData || !vAdmin()) return;
+    var okey = isPhone ? "desktop" : "mobile", ofile = isPhone ? "index.html" : "mobile.html", orx = isPhone ? /<meta name="hz-version" content="([\d.]+)"/ : /var BUILD = "([\d.]+)"/;
+    var dir = location.pathname.replace(/[^\/]*$/, "");
+    fetch(dir + ofile + "?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (t) {
+      var m = t.match(orx); if (!m) return; var rec = vData[okey] || "";
+      if (!rec || newer(m[1], rec)) { var o = {}; o[okey] = m[1]; o[okey + "At"] = new Date().toISOString(); db.collection("appdata").doc("appVersion").set(o, { merge: true }).catch(function () {}); }
+    }).catch(function () {});
+  }
+  setTimeout(vOther, 8000); setInterval(function () { if (!document.hidden) vOther(); }, 120000);
 })();
 </script>
 <script>
