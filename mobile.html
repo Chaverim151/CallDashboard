@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.383"; window.M_BUILD = BUILD;
+  var BUILD = "9.384"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -22613,7 +22613,7 @@ function hzDsShiftSave(kind) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) { hzDsMsg("Pick the starting date.", true); return; }
   if (until && until < from) { hzDsMsg("'Until' is before 'Starting'.", true); return; }
   var ref = db.collection("dispRules").doc();
-  var rule = { uid: w.uid, unit: w.unit, name: w.name, days: days, startTime: st, endTime: en, every: +hzDsV("ds-f-every") || 1, from: from, until: until, note: note, active: true, createdBy: S.by, updatedAt: S.at };
+  var rule = { uid: w.uid, unit: w.unit, name: w.name, days: days, startTime: st, endTime: en, every: +hzDsV("ds-f-every") || 1, from: from, until: until, note: note, active: true, createdBy: S.by, updatedAt: S.at, byUid: (HZ_DS.me || {}).uid || "" };
   var bad = hzDsRuleClash(rule, ""); if (bad) { hzDsMsg(bad, true); return; }
   ref.set(rule).then(function() { rule.id = ref.id; return hzDsMaterialize(rule, {}); }).then(function(n) { return hzDsBlendFor(w.uid).then(function(r) { return [n, r]; }); }).then(function(x) {
     hzDsDlgClose(); hzDsToast(x[1].rules ? "Blended with the existing series into one longer shift" : "Recurring shifts added (" + x[0] + " on the schedule)"); hzDsLoad();
@@ -22884,7 +22884,7 @@ function hzDsRuleSave(rid) {
   var w = hzDsWhoFields(hzDsV("ds-r-who")), st = hzDsV("ds-r-st"), en = hzDsV("ds-r-en");
   var days = Array.prototype.map.call(document.querySelectorAll(".ds-r-day:checked"), function(x) { return +x.value; });
   if (!days.length || !hzDsHmOk(st) || !hzDsHmOk(en) || st === en) { hzDsMsg("Tick at least one day and type 24-hour start / end times.", true); return; }
-  var nr = Object.assign({}, r, { uid: w.uid, unit: w.unit, name: w.name, days: days, startTime: st, endTime: en, every: +hzDsV("ds-r-every") || 1, until: hzDsV("ds-r-until"), note: hzDsV("ds-r-note"), updatedAt: Date.now() });
+  var nr = Object.assign({}, r, { uid: w.uid, unit: w.unit, name: w.name, days: days, startTime: st, endTime: en, every: +hzDsV("ds-r-every") || 1, until: hzDsV("ds-r-until"), note: hzDsV("ds-r-note"), updatedAt: Date.now(), updatedBy: hzDsStamp().by, byUid: (HZ_DS.me || {}).uid || "" });   // 12.926: who changed it (for the dispatcher's notification)
   delete nr.id;
   var bad = hzDsRuleClash(nr, rid); if (bad) { hzDsMsg(bad, true); return; }
   hzDsMsg("Saving…");
@@ -22927,7 +22927,7 @@ function hzDsRedoable(x) { return !!x.edited && !x.cancelled && !!x.uid && !x.co
 function hzDsRuleStop(rid) {
   var r = HZ_DS.rules[rid]; if (!r) return;
   if (typeof hzOk === "function" && !hzOk(arguments, this, "End " + (r.unit || "this") + "'s weekly shift?\nFrom today on those days become open shifts for someone else to take. Past shifts stay.")) return;
-  db.collection("dispRules").doc(rid).update({ active: false, updatedAt: Date.now() }).then(function() { return hzDsRuleFuture(rid); }).then(function(fut) {
+  db.collection("dispRules").doc(rid).update({ active: false, updatedAt: Date.now(), updatedBy: hzDsStamp().by, byUid: (HZ_DS.me || {}).uid || "" }).then(function() { return hzDsRuleFuture(rid); }).then(function(fut) {
     var b = db.batch(), now = Date.now(), ob = "stop-" + rid + "-" + now; fut.forEach(function(x) { if (!x.cancelled && x.uid === r.uid) b.update(db.collection("dispShifts").doc(x.id), { uid: "", unit: "", name: "", edited: true, remindedFor: [], updatedAt: now, byUid: (HZ_DS.me || {}).uid || "", openBatch: ob }); }); return b.commit();   // 12.765: one WhatsApp for the lot   // 12.756: open, never deleted
   }).then(function() { hzDsDlgClose(); hzDsToast("Series stopped"); hzDsLoad(); }).catch(function(e) { hzDsToast("Not stopped: " + e.message, true); });
 }
