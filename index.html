@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.926">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.927">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -3499,7 +3499,7 @@ document.addEventListener("error", function (e) {
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.926</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.927</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -6286,7 +6286,7 @@ function hzSamDraw() {
     else if (!st.dry) h += '<div class="hz-sam-note" style="margin-top:10px">The last check found nothing wrong – no tickets needed.</div>';
   }
   h += '<div class="hz-sam-row" style="margin-top:12px"><button type="button" class="hz-sam-btn" onclick="hzSamRun()"' + (d.hasToken ? '' : ' disabled') + '>Check now</button></div></div>';
-  h += hzSamTrackTestHtml(fleet);
+  h += hzSamTrackSetHtml() + hzSamTrackTestHtml(fleet);
   box.innerHTML = h;
 }
 // 12.922 (Sam: "use Google Maps and let's create a way to test to make sure it's working"): 🧪 Test transport tracking — pick a
@@ -6294,6 +6294,22 @@ function hzSamDraw() {
 // used), reads the rig's Samsara position and says what the tracker would do right now. Also lists live transports and their step.
 // Looks only — nothing on any call changes.
 var HZ_SAMT = { hosp: "Robert Wood Johnson University Hospital", rig: "", busy: false, r: null, err: "" };
+// 12.927 (Sam: "give me a setting where I could set how close the vehicle has to be to that location in order to be marked on
+// location"): the transport-tracking distances, saved with the other Samsara settings (server checks the ranges)
+function hzSamTrackSetHtml() {
+  var s = ((HZ_SAM.d || {}).settings) || {}, E = hzSamEsc;
+  var ft = function(m) { var f = Math.round(m * 3.28084 / 10) * 10; return m + " m (" + (f >= 1320 ? (m / 1609.34).toFixed(2).replace(/0$/, "") + " mi" : f + " ft") + ")"; };
+  var pick = function(k, list, def, label) { var v = s[k] != null ? +s[k] : def; if (list.indexOf(v) === -1) list = list.concat([v]).sort(function(a, b) { return a - b; });
+    return '<select class="hz-sam-sel" aria-label="' + E(label) + '" onchange="hzSamSet(\'' + k + '\',Number(this.value))">' + list.map(function(m) { return '<option value="' + m + '"' + (m === v ? ' selected' : '') + '>' + ft(m) + (m === def ? ' – standard' : '') + '</option>'; }).join("") + '</select>'; };
+  var row = function(label, ctl, note) { return '<div class="hz-sam-line" style="flex-wrap:wrap;gap:8px;margin:8px 0"><span style="min-width:250px;color:#fff;font-weight:700">' + label + '</span>' + ctl + (note ? '<div class="hz-sam-note" style="flex-basis:100%;margin:2px 0 0">' + note + '</div>' : '') + '</div>'; };
+  return '<div class="hz-sam-card" style="margin-top:14px"><div class="hz-sam-h">🚑 Transport tracking</div>' +
+    '<label class="hz-sam-sw"><input type="checkbox"' + (s.trackOn === false || s.track === false ? '' : ' checked') + ' onchange="hzSamSet(\'trackOn\',this.checked)"><span>Follow rigs on transports (At destination → Cleared from destination → Back at Base)</span></label>' +
+    row("At destination – hospital address", pick("trackHospM", [100, 150, 200, 300, 400, 500, 750, 1000, 1500], 400, "Hospital distance"), "How close a stopped rig must be to the hospital's street address. Hospitals are big – the address can be the main entrance, not the ambulance bay.") +
+    row("At destination – named spot (bay)", pick("trackSpotM", [25, 50, 75, 100, 150, 200, 300, 500], 200, "Named spot distance"), "Used instead when you've named a spot near the hospital (📍 Named spots on Fleet ▸ Vehicles & Equipment) – can be much tighter.") +
+    row("Cleared – once it's this much farther out", pick("trackLeaveM", [50, 100, 150, 250, 400, 750], 150, "Leaving distance"), "Past the distance above, so a rig moving around the parking lot doesn't count as leaving.") +
+    row("Back at Base – home base", pick("trackBaseM", [25, 50, 75, 100, 150, 200, 300, 500], 150, "Home base distance"), "How close a stopped rig must be to its home base address (Fleet ▸ Vehicles & Equipment).") +
+    '<div class="hz-sam-note">A rig counts as stopped under 5 mph. The test below uses these distances too.</div></div>';
+}
 function hzSamTrackTestHtml(fleet) {
   var E = hzSamEsc, T = HZ_SAMT, rigs = (fleet || []).filter(function(v) { return /^(MC-)?(9\d\d|ERV)/i.test(v.id) || /ambulance|erv|fly/i.test(v.name || ""); });
   if (!rigs.length) rigs = fleet || [];
@@ -23333,7 +23349,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.926";
+var DESKTOP_VERSION = "12.927";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
