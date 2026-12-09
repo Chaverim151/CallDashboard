@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.387"; window.M_BUILD = BUILD;
+  var BUILD = "9.388"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -14790,7 +14790,7 @@ function hzErvDriverUnit(t) { return String(t.driverUnit || String(t.submittedBy
 function hzErvActiveFor(unit, atMs) {
   var at = atMs || Date.now(), u = String(unit || "").toUpperCase(); if (!u) return "";
   var t = HZ_ERV.tickets.filter(function(x){ return hzErvStatus(x) === "approved" && x.checkedInAt && !x.checkedOutAt && at < x.endMs && hzErvDriverUnit(x) === u; })[0];
-  return t ? t.ervUnit : "";
+  return t ? hzErvName(t.ervUnit) : "";
 }
 // check in from 30 minutes before the shift until it ends; check out any time after checking in
 var HZ_ERV_EARLY = 30 * 60000;
@@ -14798,8 +14798,8 @@ function hzErvCanIn(t) { var n = Date.now(); return hzErvStatus(t) === "approved
 function hzErvCanOut(t) { return hzErvStatus(t) === "approved" && !!t.checkedInAt && !t.checkedOutAt; }
 function hzErvCheckBtns(t) {
   if (!hzErvIsMine(t)) return "";
-  if (hzErvCanIn(t)) return '<button class="hz-erv-go sm" onclick="hzErvCheckInOut(\'' + t.id + '\',\'in\')">Check in — take ' + hzErvEsc(t.ervUnit) + '</button>';
-  if (hzErvCanOut(t)) return '<button class="hz-erv-go sm" onclick="hzErvCheckInOut(\'' + t.id + '\',\'out\')">🏁 Check out — return ' + hzErvEsc(t.ervUnit) + '</button>';
+  if (hzErvCanIn(t)) return '<button class="hz-erv-go sm" onclick="hzErvCheckInOut(\'' + t.id + '\',\'in\')">Check in — take ' + hzErvEsc(hzErvName(t.ervUnit)) + '</button>';
+  if (hzErvCanOut(t)) return '<button class="hz-erv-go sm" onclick="hzErvCheckInOut(\'' + t.id + '\',\'out\')">🏁 Check out — return ' + hzErvEsc(hzErvName(t.ervUnit)) + '</button>';
   if (hzErvStatus(t) === "approved" && !t.checkedInAt && Date.now() < t.startMs - HZ_ERV_EARLY) return '<span class="hz-erv-muted">Check in opens 30 minutes before your start time.</span>';
   return "";
 }
@@ -14812,10 +14812,10 @@ function hzErvCheckInOut(id, kind) {
   var t = HZ_ERV.tickets.filter(function(x){ return x.id === id; })[0]; if (!t) return;
   if (kind === "in" && !hzErvCanIn(t)) { hzErvToast("You can check in from 30 minutes before your start time until it ends.", true); return; }
   var early = kind === "out" && Date.now() < t.endMs - 5 * 60000;
-  if (kind === "out" && !hzOk(arguments, this, "Check out and return " + t.ervUnit + "?" + (early ? "\nYour booking ends " + hzErvTime(t.endMs) + " — the rest of it will be open for someone else to request." : ""))) return;
+  if (kind === "out" && !hzOk(arguments, this, "Check out and return " + hzErvName(t.ervUnit) + "?" + (early ? "\nYour booking ends " + hzErvTime(t.endMs) + " — the rest of it will be open for someone else to request." : ""))) return;
   var upd = { lastActionByUid: HZ_ERV.uid }; upd[kind === "in" ? "checkedInAt" : "checkedOutAt"] = Date.now();
   db.collection("tickets").doc(id).update(upd)
-    .then(function(){ hzErvToast(kind === "in" ? "Checked in — " + t.ervUnit + " is yours on calls until you check out" : "🏁 Checked out — " + t.ervUnit + " returned" + (early ? "; the rest of the shift is open again" : "")); hzErvRefreshTicket(id); })
+    .then(function(){ hzErvToast(kind === "in" ? "Checked in — " + hzErvName(t.ervUnit) + " is yours on calls until you check out" : "🏁 Checked out — " + hzErvName(t.ervUnit) + " returned" + (early ? "; the rest of the shift is open again" : "")); hzErvRefreshTicket(id); })
     .catch(function(e){ hzErvToast("Not saved: " + e.message + (/permission/i.test(e.message) ? " — the database rules need publishing" : ""), true); });
 }
 // a unit with the ERV stops holding it once they're clear of the call
@@ -14875,10 +14875,10 @@ function hzErvListen() {
     hzErvAdminRefresh();   // 12.92: Admin ▸ 🚑 Vehicle Usage Request
   }, function(e){ console.warn("ERV list", e); });
   db.collection("vehicles").get().then(function(q) {
-    var list = []; q.forEach(function(d){ var v = d.data() || {}, id = d.id, ty = String(v.type || "").toLowerCase(), nm = v.description ? id + " — " + v.description : id;
+    var list = []; q.forEach(function(d){ var v = d.data() || {}, id = d.id, ty = String(v.type || "").toLowerCase(), cn = String(v.id || id), nm = v.description ? cn + " — " + v.description : cn;   /* 12.933 (Sam: "ERV's name didn't change with the name change"): show the vehicle's current name (Fleet ▸ rename saves it as id); bookings keep the record key */
       if (/bag|kit|storage|other/.test(ty) || /bag|kit/i.test(id)) return;
-      if (ty === "erv" || /^ERV/i.test(id)) list.push({ id: id, name: nm, kind: "erv" });
-      else if (ty === "vehicle" || (!ty && /^MC-?9\d\d$/i.test(id))) list.push({ id: id, name: nm, kind: "rig" });   // 12.90: rigs
+      if (ty === "erv" || /^ERV/i.test(id)) list.push({ id: id, cn: cn, name: nm, kind: "erv" });
+      else if (ty === "vehicle" || (!ty && /^MC-?9\d\d$/i.test(id))) list.push({ id: id, cn: cn, name: nm, kind: "rig" });   // 12.90: rigs
     });
     list.sort(function(a, b){ return (a.kind === b.kind ? 0 : a.kind === "erv" ? -1 : 1) || a.id.localeCompare(b.id, undefined, { numeric: true }); });
     HZ_ERV.ervs = list.length ? list : [{ id: "ERV-1", name: "ERV-1", kind: "erv" }];
@@ -14996,7 +14996,7 @@ function hzErvTpDraw(id, title) {
 function hzErvNowBanner() {
   var t = HZ_ERV.tickets.filter(function(x){ return hzErvIsMine(x) && (hzErvCanIn(x) || hzErvCanOut(x)); })[0];
   if (!t) return "";
-  return '<div class="hz-erv-card" style="border-color:var(--gold)"><div class="hz-erv-row" style="margin:0"><b>Your booking: ' + hzErvEsc(t.ervUnit) + ' – ' + hzErvEsc(hzErvRange(t.startMs, t.endMs)) + '</b><span style="flex:1"></span>' + hzErvCheckBtns(t) + '</div>' + hzErvCheckLine(t) + '</div>';
+  return '<div class="hz-erv-card" style="border-color:var(--gold)"><div class="hz-erv-row" style="margin:0"><b>Your booking: ' + hzErvEsc(hzErvName(t.ervUnit)) + ' – ' + hzErvEsc(hzErvRange(t.startMs, t.endMs)) + '</b><span style="flex:1"></span>' + hzErvCheckBtns(t) + '</div>' + hzErvCheckLine(t) + '</div>';
 }
 function hzErvErvSelect(id, onchange, ask) {   // 12.267 (Sam): ask = start on "Select Vehicle" (the request form, unless they came from a time on the Schedule)
   var vs = hzErvMyVehicles(); if (!vs.length) vs = [{ id: HZ_ERV.ervId, name: HZ_ERV.ervId, kind: "erv" }];
@@ -15005,6 +15005,7 @@ function hzErvErvSelect(id, onchange, ask) {   // 12.267 (Sam): ask = start on "
   var e = vs.filter(function(v){ return v.kind !== "rig"; }), r = vs.filter(function(v){ return v.kind === "rig"; });
   return '<select id="' + id + '" class="hz-erv-in"' + (ask ? ' required' : '') + ' onchange="' + onchange + '">' + (ask ? '<option value=""' + (cur ? '' : ' selected') + ' disabled hidden>Select Vehicle</option>' : '') + e.concat(r).map(opt).join("")   /* 12.268 (Sam): one list — not split into ERVs / Rigs */ + '</select>';
 }
+function hzErvName(id) { var v = (HZ_ERV.ervs || []).filter(function(x){ return x.id === id; })[0]; return v && v.cn ? v.cn : String(id || ""); }   // 12.933: the current name of a booked vehicle
 function hzErvKind(id) { var v = (HZ_ERV.ervs || []).filter(function(x){ return x.id === id; })[0]; return v ? v.kind : /^ERV/i.test(id) ? "erv" : "rig"; }
 // free times of one day, between the approved shifts
 function hzErvFree(dayMs, taken) {
@@ -15033,7 +15034,7 @@ function hzErvScheduleHtml() {
     var free = hzErvFree(d, approved).filter(function(f){ return f[1] > now; }).map(function(f){ return [Math.max(f[0], d), f[1]]; });
     h += '<div class="hz-erv-day' + (today ? " today" : "") + (past ? " past" : "") + '"><div class="hz-erv-dh">' + hzErvDay(d) + '</div>'
       + items.map(function(t){ var st = hzErvStatus(t), cls = st === "approved" ? "ok" : st === "pending" ? "warn" : "bad";
-          return '<div class="hz-erv-chip ' + cls + '" title="' + hzErvEsc(hzErvRange(t.startMs, t.endMs)) + '"><b>🚑 ' + hzErvEsc(t.ervUnit) + ' – ' + hzErvTime(Math.max(t.startMs, d)) + ' – ' + hzErvTime(Math.min(t.endMs, e)) + '</b><br>' + hzErvEsc(t.submittedBy || "") + (st !== "approved" ? ' – ' + st : t.checkedOutAt ? ' – returned' : t.checkedInAt ? ' – checked in' : '') + '</div>'; }).join("")
+          return '<div class="hz-erv-chip ' + cls + '" title="' + hzErvEsc(hzErvRange(t.startMs, t.endMs)) + '"><b>🚑 ' + hzErvEsc(hzErvName(t.ervUnit)) + ' – ' + hzErvTime(Math.max(t.startMs, d)) + ' – ' + hzErvTime(Math.min(t.endMs, e)) + '</b><br>' + hzErvEsc(t.submittedBy || "") + (st !== "approved" ? ' – ' + st : t.checkedOutAt ? ' – returned' : t.checkedInAt ? ' – checked in' : '') + '</div>'; }).join("")
       + (past ? '' : free.map(function(f){ var fa = Math.max(f[0], Math.ceil(now / 1800000) * 1800000); if (fa >= f[1]) return "";
           var lbl = fa === d && f[1] === e ? "Open all day" : "Open " + hzErvTime(fa) + " – " + (f[1] === e ? "midnight" : hzErvTime(f[1]));
           return '<button class="hz-erv-chip open" title="Request this time" onclick="hzErvOpen(\'request\',{a:' + fa + ',b:' + f[1] + '})">' + lbl + '</button>'; }).join(""))
@@ -15082,17 +15083,17 @@ function hzErvSubmit() {
   var note = ((document.getElementById("hz-erv-note") || {}).value || "").trim(), text = hzErvRange(c.a, c.b);
   var tok = typeof hzRandomToken === "function" ? hzRandomToken(16) : Math.random().toString(36).slice(2) + Date.now().toString(36);
   (typeof mNextTicketNumber === "function" ? mNextTicketNumber() : Promise.resolve(null)).then(function(num) {
-    return db.collection("tickets").add({ number: num || null, title: "Vehicle usage — " + c.ervId + " – " + text, details: note, shiftReason: note, vehKind: hzErvKind(c.ervId), category: "erv",
+    return db.collection("tickets").add({ number: num || null, title: "Vehicle usage — " + hzErvName(c.ervId) + " – " + text, details: note, shiftReason: note, vehKind: hzErvKind(c.ervId), category: "erv",
       ervUnit: c.ervId, startMs: c.a, endMs: c.b, shiftText: text, ervStatus: "pending", driverUnit: me.unit || "", unit: c.ervId, priority: "medium", status: "open",
       submittedBy: who, submittedByUid: HZ_ERV.uid, acceptToken: tok, createdAt: new Date().toISOString() });
   }).then(function() {
-    hzErvToast("Requested " + c.ervId + " " + text + " — you'll see it approved or denied under My requests.");
+    hzErvToast("Requested " + hzErvName(c.ervId) + " " + text + " — you'll see it approved or denied under My requests.");
     HZ_ERV.preset = null; HZ_ERV.reqId = ""; HZ_ERV.tab = "mine"; hzErvDraw();
   }).catch(function(e) { hzErvToast("Not sent: " + e.message, true); go.disabled = false; go.textContent = "Submit"; });
 }
 function hzErvCard(t, actions) {
   var st = hzErvStatus(t), cls = st === "approved" ? "ok" : st === "pending" ? "warn" : "bad";
-  return '<div class="hz-erv-card"><div class="hz-erv-row" style="margin:0"><b>' + hzErvEsc(t.ervUnit) + ' – ' + hzErvEsc(hzErvRange(t.startMs, t.endMs)) + '</b><span class="hz-erv-pill ' + cls + '">' + ({ approved: "Approved", pending: "Waiting", denied: "Denied", cancelled: "Cancelled" }[st] || st) + '</span></div>'
+  return '<div class="hz-erv-card"><div class="hz-erv-row" style="margin:0"><b>' + hzErvEsc(hzErvName(t.ervUnit)) + ' – ' + hzErvEsc(hzErvRange(t.startMs, t.endMs)) + '</b><span class="hz-erv-pill ' + cls + '">' + ({ approved: "Approved", pending: "Waiting", denied: "Denied", cancelled: "Cancelled" }[st] || st) + '</span></div>'
     + '<div class="hz-erv-muted">' + (t.number ? "#" + t.number + " – " : "") + hzErvEsc(t.submittedBy || "") + (t.details ? '<br>Reason: “' + hzErvEsc(t.details) + '”' : '') + '</div>'
     + (t.ervReason ? '<div class="hz-erv-muted">Admin\'s note: ' + hzErvEsc(t.ervReason) + '</div>' : '')
     + (t.ervDecidedBy ? '<div class="hz-erv-muted">' + (st === "cancelled" ? "Cancelled" : "Decided") + ' by ' + hzErvEsc(t.ervDecidedBy) + '</div>' : '')
@@ -15149,7 +15150,7 @@ function hzErvHistDraw() {
     else if (t.checkedInAt) { what = "In " + tm(t.checkedInAt) + (t.checkedOutAt ? " – Out " + tm(t.checkedOutAt) + (t.checkedOutAt < t.endMs ? " (early)" : "") : " – no check-out"); cls = "ok"; }
     else { what = "Never checked in"; cls = "warn"; }
     return '<div class="hz-erv-hr"><div class="hz-erv-hd"><b>' + hzErvEsc(dt(t.startMs)) + '</b> → ' + hzErvEsc(tm(t.endMs)) + (new Date(t.endMs).toDateString() !== new Date(t.startMs).toDateString() ? ' <span class="hz-erv-muted">(' + hzErvEsc(new Date(t.endMs).toLocaleDateString([], { month: "numeric", day: "numeric" })) + ')</span>' : '') + '</div>'
-      + '<div class="hz-erv-hw"><span class="hz-erv-hv">' + (t.vehKind === "rig" ? "🚑 " : "🚑 ") + hzErvEsc(t.ervUnit) + '</span> ' + hzErvEsc(t.submittedBy || "") + '</div>'
+      + '<div class="hz-erv-hw"><span class="hz-erv-hv">' + (t.vehKind === "rig" ? "🚑 " : "🚑 ") + hzErvEsc(hzErvName(t.ervUnit)) + '</span> ' + hzErvEsc(t.submittedBy || "") + '</div>'
       + '<div class="hz-erv-hs ' + cls + '">' + what + '</div>'
       + (t.details ? '<div class="hz-erv-muted hz-erv-hx">Reason: “' + hzErvEsc(t.details) + '”' + (st === "approved" && t.ervDecidedBy ? ' – approved by ' + hzErvEsc(t.ervDecidedBy) : '') + '</div>' : '') + '</div>';
   }).join("") + '</div>'
