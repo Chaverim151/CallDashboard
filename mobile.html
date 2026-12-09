@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.391"; window.M_BUILD = BUILD;
+  var BUILD = "9.392"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -8560,6 +8560,34 @@ function hzSendOn(key, ch) {
 }
 // Push alert alongside a text (Message Templates ▸ 🔔 Push box). Written to pushNotifications; the
 // server checks the box again, keeps Test Mode to the sender, and rings every device of those units.
+// 12.939 (Sam: "add email as a notification type that can be selected" – everywhere it was missing): the ✉️ Email box on a
+// notification (Message Templates ▸ Who receives what) sends the same message by email to those units. Off until ticked.
+// Test Mode / a test call: only the tester gets it, marked [TEST].
+function hzEmailOn(key) { var s = typeof M_SMS_TEMPLATES !== "undefined" && M_SMS_TEMPLATES && M_SMS_TEMPLATES._send, k = s && s[key]; return !!(k && k.email === true); }
+function hzEmailTo(units, key, body, callId) {
+  try {
+    if (!key || !hzEmailOn(key) || !String(body || "").trim()) return;
+    var all = units === "all", list = all ? [] : (units || []).filter(function(u, i, a) { return u && a.indexOf(u) === i; });
+    if (!all && !list.length) return;
+    var meTesting = (typeof MSysTestingMode !== "undefined" && MSysTestingMode) || (typeof SYS_TESTING_MODE !== "undefined" && SYS_TESTING_MODE);
+    var tc = callId && typeof mDispCallCache !== "undefined" ? mDispCallCache[callId] : null, test = false;
+    if (meTesting || (tc && tc.testMode)) {
+      var tester = meTesting ? (typeof mCurrentUserUnit !== "undefined" && mCurrentUserUnit) || (typeof currentUserUnit !== "undefined" && currentUserUnit) : tc.testModeUnit;
+      if (!tester) return; all = false; list = [tester]; test = true;
+    }
+    var relay = typeof hzRelay === "function" ? hzRelay : (typeof mRelay === "function" ? mRelay : null); if (!relay) return;
+    var text = String(body).replace(/\r/g, ""), lines = text.split("\n").filter(function(l) { return l.trim(); });
+    var subject = (test ? "[TEST] " : "") + String(lines[0] || "Hatzolah notification").replace(/[*_]/g, "").slice(0, 120);
+    var esc = function(x) { return String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); };
+    var html = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#111;white-space:pre-wrap">' + esc(text.replace(/[*_]{1,2}([^*_\n]+)[*_]{1,2}/g, "$1")) + '</div>';
+    hzUsersSnap().then(function(snap) {
+      var to = [];
+      snap.forEach(function(d) { var u = d.data() || {}, e = String(u.email || "").trim(); if (!e || !/@/.test(e) || to.indexOf(e) !== -1) return;
+        if (all ? (typeof mSmsEligible !== "function" || mSmsEligible(u)) : (u.unit && list.indexOf(u.unit) !== -1)) to.push(e); });
+      return to.reduce(function(p, e) { return p.then(function() { return relay("sendEmail", { to: [{ email: e, name: e }], subject: subject, body: html }).catch(function(x) { console.warn("email", e, x && x.message); }); }); }, Promise.resolve());
+    }).catch(function() {});
+  } catch (e) { console.warn("hzEmailTo", e.message); }
+}
 function hzPushTo(units, key, title, body, callId) {
   if (!hzSendOn(key, "push")) return;
   var all = units === "all", list = all ? [] : (units || []).filter(function(u, i, a) { return u && a.indexOf(u) === i; });
@@ -8787,7 +8815,7 @@ function mAdminCopy(call, header, detail, key) {
 function mRigAssignedCopy(call, crewIdx, rig, prevRig) {
   if (!rig || !call || rig === prevRig) return;
   var smsOn = hzSendOn("rigAssigned", "sms"), pushOn = hzSendOn("rigAssigned", "push");   // 12.72: the Text box (was the group column)
-  if (!smsOn && !pushOn) return;
+  if (!smsOn && !pushOn && !hzEmailOn("rigAssigned")) return;
   var already = {};
   (call.crews || []).forEach(function(cr){ Object.keys(cr||{}).forEach(function(k){ if (k !== "rig" && cr[k] && cr[k] !== "__added__") already[cr[k]] = true; }); });
   var units = M_ADMIN_NOTIFY_UNITS.filter(function(u){ return !already[u] && u !== (call.dispatcherUnit || ""); });   /* 12.173: not the call's active dispatcher */   // units on the call follow it themselves
@@ -8804,6 +8832,7 @@ function mRigAssignedCopy(call, crewIdx, rig, prevRig) {
   if (!own && tpl.indexOf("{units}") === -1) tpl = tpl.replace(/\s+$/, "") + "\nBLS: {units}";
   vars.header = "RIG ASSIGNED"; vars.detail = rig + " assigned to this call" + vars.replaces;
   var body = mRenderTemplate(tpl, vars);
+  hzEmailTo(units, "rigAssigned", body, call.id);
   if (smsOn && body.trim()) mSmsEnqueue(function(){ return mPhonesForUnits(units).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, body); }); });
   hzPushTo(units, "rigAssigned", "📟 RIG ASSIGNED — " + hzPushStreet(call), rig + " assigned to this call" + vars.replaces, call.id);   // like the unit-assigned push
 }
@@ -8836,7 +8865,7 @@ function mNotifyAdminUnits(call) {
 }
 // Text one unit the full call details the moment it's assigned
 function mTextAssignedUnit(unitId, call) {
-  if (hzSendOn("assignment", "sms")) mSmsEnqueue(function(){ return mPhonesForUnits([unitId]).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, mCallDetailsSMS(call)); }); });
+  hzEmailTo([unitId], "assignment", mCallDetailsSMS(call), typeof call !== "undefined" && call ? call.id : ""); if (hzSendOn("assignment", "sms")) mSmsEnqueue(function(){ return mPhonesForUnits([unitId]).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, mCallDetailsSMS(call)); }); });
   mAdminCopy(call, "UNIT ASSIGNED", unitId + " assigned to this call", "assignment");
 }
 // Classify by what the message IS, not by its first line — assignment texts now open with the
@@ -8886,7 +8915,7 @@ function mTextResourceToAssigned(call, header, detail) {
   (call.crews || []).forEach(function(cr){ Object.keys(cr||{}).forEach(function(k){ if (k !== "rig" && cr[k] && cr[k] !== "__added__") units.push(cr[k]); }); });
   if (!units.length) return;
   var _body = mRenderTemplate(mTemplateFor("resource"), Object.assign(mCallVars(call), { header: header, detail: detail || "", address: mSmsAddress(call) }));
-  if (hzSendOn("resource", "sms")) mSmsEnqueue(function(){ return mPhonesForUnits(units).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, _body); }); });
+  hzEmailTo(units, "resource", _body, typeof call !== "undefined" && call ? call.id : ""); if (hzSendOn("resource", "sms")) mSmsEnqueue(function(){ return mPhonesForUnits(units).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, _body); }); });
   mAdminCopy(call, header, detail, "resource");
   if (!/^🚨 ALS DISPATCHED$/.test(header) && !/^(No ALS available|ALS cancelled)/.test(detail || ""))   // those three the server pushes from the call itself
     hzPushTo(units, "resource", "🚨 Call Update — " + hzPushStreet(call), mPlainHeader(header) + (detail ? ": " + detail : ""), call.id);
@@ -8897,7 +8926,7 @@ function mTextNoteToAssigned(call, noteText) {
   (call.crews || []).forEach(function(cr){ Object.keys(cr||{}).forEach(function(k){ if (k !== "rig" && cr[k] && cr[k] !== "__added__") units.push(cr[k]); }); });
   if (!units.length) return;
   var _nbody = mRenderTemplate(mTemplateFor("note"), Object.assign(mCallVars(call), { note: noteText, address: mSmsAddress(call) }));
-  if (hzSendOn("note", "sms")) mSmsEnqueue(function(){ return mPhonesForUnits(units).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, _nbody); }); });
+  hzEmailTo(units, "note", _nbody, typeof call !== "undefined" && call ? call.id : ""); if (hzSendOn("note", "sms")) mSmsEnqueue(function(){ return mPhonesForUnits(units).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, _nbody); }); });
   mAdminCopy(call, "📝 CALL UPDATE", noteText, "note");
 }
 // Every SMS ends with a timestamp — added here so no message can go out without one
@@ -8984,6 +9013,7 @@ function mPushCallbackSMS() {
   if (!targetUnits.length) { mToast("No units assigned", true); return; }
   var addr = (call.address||"").split(",")[0];
   hzPushTo(targetUnits, "callback", "📞 Callback — " + hzPushStreet(call), "Callback: " + (call.callbackNumber || ""), call.id);   // its own 🔔 box (12.62)
+  hzEmailTo(targetUnits, "callback", mRenderTemplate(mTemplateFor("callback"), Object.assign(mCallVars(call), { address: mSmsAddress(call), callback: call.callbackNumber })), call.id);   // 12.939
   if (!hzSendOn("callback", "sms")) { mToast(hzSendOn("callback", "push") ? "🔔 Callback # pushed to " + targetUnits.join(", ") + " (texts are off)" : "Callback texts and pushes are turned off (Admin ▸ Message Templates)", !hzSendOn("callback", "push")); return; }
   var msg = mRenderTemplate(mTemplateFor("callback"), Object.assign(mCallVars(call), { address: mSmsAddress(call), callback: call.callbackNumber }));
   db.collection("users").get().then(function(snap) {
@@ -9573,19 +9603,19 @@ function mEditCallSave() {
       if (tell) {
         if (loc || aptChanged) {
           var body = mRenderTemplate(mTemplateFor("addressChange"), Object.assign(mCallVars(nc), { oldAddress: mSmsAddress({ address: oldAddr }) + (call.apt && call.apt !== nc.apt ? " | Apt: " + call.apt : "") }));
-          if (units.length && hzSendOn("addressChange", "sms")) mSmsEnqueue(function() { return mPhonesForUnits(units).then(function(p) { if (p.length) return mSendClickSendSMS(p, body); }); });
+          hzEmailTo(units, "addressChange", body, typeof call !== "undefined" && call ? call.id : ""); if (units.length && hzSendOn("addressChange", "sms")) mSmsEnqueue(function() { return mPhonesForUnits(units).then(function(p) { if (p.length) return mSendClickSendSMS(p, body); }); });
           mAdminCopy(nc, "📍 LOCATION CHANGED", mSmsAddress(nc), "addressChange");
           hzPushTo(units, "addressChange", "📍 Location changed — " + street, mSmsAddress(nc) + (nc.apt ? " – " + nc.apt : ""), nc.id);
         }
         if (codeChanged && codeIn) {
           var codeBody = mRenderTemplate(mTemplateFor("accessCodeChange"), Object.assign(mCallVars(nc), { accessCode: codeIn }));
-          if (units.length && hzSendOn("accessCodeChange", "sms")) mSmsEnqueue(function() { return mPhonesForUnits(units).then(function(p) { if (p.length) return mSendClickSendSMS(p, codeBody); }); });
+          hzEmailTo(units, "accessCodeChange", codeBody, typeof call !== "undefined" && call ? call.id : ""); if (units.length && hzSendOn("accessCodeChange", "sms")) mSmsEnqueue(function() { return mPhonesForUnits(units).then(function(p) { if (p.length) return mSendClickSendSMS(p, codeBody); }); });
           mAdminCopy(nc, "🔑 ACCESS CODE CHANGED", "Code: " + codeIn, "accessCodeChange");
           hzPushTo(units, "accessCodeChange", "🔑 Access code — " + street, "Code: " + codeIn, nc.id);
         }
         if (cbChanged && cbIn) {
           var cbBody = mRenderTemplate(mTemplateFor("callback"), Object.assign(mCallVars(nc), { address: mSmsAddress(nc), callback: cbIn }));
-          if (units.length && hzSendOn("callback", "sms")) mSmsEnqueue(function() { return mPhonesForUnits(units).then(function(p) { if (p.length) return mSendClickSendSMS(p, cbBody); }); });
+          hzEmailTo(units, "callback", cbBody, typeof call !== "undefined" && call ? call.id : ""); if (units.length && hzSendOn("callback", "sms")) mSmsEnqueue(function() { return mPhonesForUnits(units).then(function(p) { if (p.length) return mSendClickSendSMS(p, cbBody); }); });
           mAdminCopy(nc, "📞 CALLBACK CHANGED", "Callback: " + cbIn, "callback");
           hzPushTo(units, "callback", "📞 New callback — " + street, "Callback: " + cbIn, nc.id);
         }
@@ -11647,7 +11677,7 @@ function mDdPushLocation() {
     var body = mRenderTemplate(mTemplateFor("locationUpdate"), Object.assign(mCallVars(call), {
       address: mSmsAddress(call), callerPlace: d.approxAddress ? "near " + d.approxAddress : lat.toFixed(6) + ", " + lng.toFixed(6),
       accuracy: String(acc), moved: moved !== null ? " — moved about " + mDdDist(moved) : "", callerMapsLink: maps, callerWazeLink: waze }));
-    if (hzSendOn("locationUpdate", "sms")) mSmsEnqueue(function() { return mPhonesForUnits(units).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, body); }); });
+    hzEmailTo(units, "locationUpdate", body, typeof call !== "undefined" && call ? call.id : ""); if (hzSendOn("locationUpdate", "sms")) mSmsEnqueue(function() { return mPhonesForUnits(units).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, body); }); });
     mAdminCopy(call, "📍 LOCATION UPDATE", noteText, "locationUpdate");
     hzPushTo(units, "locationUpdate", "📍 Updated location — " + hzPushStreet(call), noteText, call.id);
     mToast("📍 New location sent to " + units.join(", "));
@@ -12640,7 +12670,7 @@ function mNotifyUnitCancelled(call, unit, reason) {
   var onCall = [];
   (call.crews || []).forEach(function(cr) { Object.keys(cr || {}).forEach(function(k) { var u = cr[k]; if (k !== "rig" && u && u !== "__added__" && u !== unit && onCall.indexOf(u) === -1) onCall.push(u); }); });
   var to = [unit].concat(onCall);
-  if (hzSendOn("unitCancelled", "sms")) mSmsEnqueue(function() { return mPhonesForUnits(to).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, body); }); });
+  hzEmailTo(to, "unitCancelled", body, typeof call !== "undefined" && call ? call.id : ""); if (hzSendOn("unitCancelled", "sms")) mSmsEnqueue(function() { return mPhonesForUnits(to).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, body); }); });
   hzPushTo(to, "unitCancelled", "✕ " + unit + " cancelled — " + hzPushStreet(call), unit + " has been cancelled from this call" + (reason ? " – " + reason : ""), call.id);
   // the removed unit already got its own message — leave it out of the group copy (mAdminCopy skips units on the crews)
   mAdminCopy(Object.assign({}, call, { crews: (call.crews || []).concat([{ removed: unit }]) }), "UNIT CANCELLED", unit + " cancelled from this call" + (reason ? " — " + reason : ""), "unitCancelled");
@@ -12866,12 +12896,13 @@ function mTextRigDirections(unitId, call) {
       if (gU.length) hzPushTo(gU, "rigResponse", "📟 " + unitId + " responding to the rig — " + hzPushStreet(call), "", call.id); } catch (x) {}
   }
   var smsOn = hzSendOn("rigResponse", "sms");
-  if (!smsOn && !hzSendOn("rigResponse", "push")) return;   // the push follows its own box (12.62)
+  if (!smsOn && !hzSendOn("rigResponse", "push") && !hzEmailOn("rigResponse")) return;   // the push follows its own box (12.62); 12.938: and the email box
   mSmsEnqueue(function() {
     return mEnsureBaseCoords().then(function() {
       var body = mRenderTemplate(mTemplateFor("rigResponse"), mCallVars(call || {}));
       if (!body.trim()) return;
       hzPushTo([unitId], "rigResponse", "🏠 Respond to the rig", body.split("\n")[0], (call || {}).id);
+      hzEmailTo([unitId], "rigResponse", body, (call || {}).id);
       if (!smsOn) return;
       return mPhonesForUnits([unitId]).then(function(phones) { if (phones.length) return mSendClickSendSMS(phones, body); });
     });
