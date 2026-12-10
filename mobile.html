@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.400"; window.M_BUILD = BUILD;
+  var BUILD = "9.402"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -22502,12 +22502,28 @@ function hzDsConflictHtml() {
     }).join("") + '</div>';
 }
 function hzDsConflictPick(i) {
+  // 12.951 (Sam: "this pops up after I select how I will resolve the conflict – I should just be able to do it from there directly"):
+  // one tap fixes it (shorten the first shift or start the second one later), or open either shift ready to change
   var x = (HZ_DS.conflicts || [])[i]; if (!x) return;
-  var who = function(s) { return hzDsEsc(((s.unit || "") + " " + (s.name || "")).trim() || "this dispatcher"); };
-  hzDsDlg("⚠️ Resolve conflict", '<div style="margin:0 0 10px">Change one of the two shifts so they no longer overlap:</div><div class="hz-ds-dmenu">'
-    + '<button class="hz-ds-dbtn" onclick="hzDsDlgClose();hzDsEdit(\'' + x.a.id + '\')">' + who(x.a) + '<br><small>' + hzDsDayLabel(hzDsYmd(x.a.start)) + ' ' + hzDsRange(x.a) + '</small></button>'
-    + '<button class="hz-ds-dbtn" onclick="hzDsDlgClose();hzDsEdit(\'' + x.b.id + '\')">' + who(x.b) + '<br><small>' + hzDsDayLabel(hzDsYmd(x.b.start)) + ' ' + hzDsRange(x.b) + '</small></button>'
+  var a = x.a, b = x.b, who = function(s) { return hzDsEsc(((s.unit || "") + " " + (s.name || "")).trim() || "this dispatcher"); };
+  var btns = '';
+  if (b.start > a.start && b.end > a.end) btns += '<button class="hz-ds-dbtn" onclick="hzDsConflictFix(' + i + ',\'endA\')">End ' + who(a) + ' at ' + hzDsHm(b.start) + '<br><small>' + hzDsDayLabel(hzDsYmd(a.start)) + ' ' + hzDsHm(a.start) + ' – ' + hzDsHm(b.start) + '</small></button>'
+    + '<button class="hz-ds-dbtn" onclick="hzDsConflictFix(' + i + ',\'startB\')">Start ' + who(b) + ' at ' + hzDsHm(a.end) + '<br><small>' + hzDsDayLabel(hzDsYmd(a.end)) + ' ' + hzDsHm(a.end) + ' – ' + hzDsHm(b.end) + '</small></button>';
+  btns += '<button class="hz-ds-dbtn" onclick="hzDsDlgClose();hzDsEdit(\'' + a.id + '\', true)">✏️ Change ' + who(a) + '\'s shift<br><small>' + hzDsDayLabel(hzDsYmd(a.start)) + ' ' + hzDsRange(a) + '</small></button>'
+    + '<button class="hz-ds-dbtn" onclick="hzDsDlgClose();hzDsEdit(\'' + b.id + '\', true)">✏️ Change ' + who(b) + '\'s shift<br><small>' + hzDsDayLabel(hzDsYmd(b.start)) + ' ' + hzDsRange(b) + '</small></button>';
+  hzDsDlg("⚠️ Resolve conflict", '<div style="margin:0 0 10px">' + who(a) + ' and ' + who(b) + ' overlap. Pick a fix:</div><div class="hz-ds-dmenu">' + btns
     + '</div><div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Close</button></div>');
+}
+function hzDsConflictFix(i, how) {
+  var x = (HZ_DS.conflicts || [])[i]; if (!x) return;
+  var s = how === "endA" ? x.a : x.b, start = how === "endA" ? s.start : x.a.end, end = how === "endA" ? x.b.start : s.end;
+  if (!(end > start)) { hzDsMsg("That would leave no time on the shift – change it by hand instead.", true); return; }
+  if (!hzDsOvGate("", s.uid, start, end, s.id, s)) return;   // still overlaps someone else
+  var S = hzDsStamp(), upd = { start: start, end: end, updatedAt: S.at, updatedBy: S.by, byUid: S.uid };
+  if (s.ruleId) upd.edited = true;
+  if (start !== s.start) upd.remindedFor = [];
+  db.collection("dispShifts").doc(s.id).update(upd).then(function() { hzDsDlgClose(); hzDsToast("Fixed – " + ((s.unit || s.name || "shift") + " now " + hzDsHm(start) + " – " + hzDsHm(end))); hzDsLoad(); })
+    .catch(function(e) { hzDsMsg("Not saved: " + e.message, true); });
 }
 function hzDsCalMenu() {
   hzDsDlg("📅 Calendar", '<div class="hz-ds-dmenu"><button class="hz-ds-dbtn" id="hz-ds-synced" onclick="hzDsDlgClose();hzDsSubscribe()">Add my shifts to my calendar</button>'   // 12.801 (Sam: "the calendar emoji by the title is sufficient")
@@ -22785,14 +22801,14 @@ function hzDsShiftForm(kind) {
     + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Cancel</button><button class="hz-kb-btn go" onclick="hzDsShiftSave(\'' + kind + '\')">Add</button></div>';
   hzDsDlg("＋ New dispatch shift", h); hzDsHint("f");
 }
-function hzDsStamp() { var me = HZ_DS.me || {}; return { by: me.unit || "", at: Date.now() }; }
+function hzDsStamp() { var me = HZ_DS.me || {}; return { by: me.unit || "", at: Date.now(), uid: me.uid || "" }; }   // 12.950: + uid (the server tells the dispatcher who changed it, and never tells you about your own change)
 function hzDsShiftSave(kind) {
   var w = hzDsWhoFields(hzDsV("ds-f-who")), st = hzDsV("ds-f-st"), en = hzDsV("ds-f-en"), note = hzDsV("ds-f-note"), S = hzDsStamp();
   if (!hzDsHmOk(st) || !hzDsHmOk(en)) { hzDsMsg("Type the start and end as 24-hour times, e.g. 18:00 and 23:00.", true); return; }
   if (st === en) { hzDsMsg("The start and end can't be the same.", true); return; }
   if (kind === "once") {
     var d = hzDsV("ds-f-date"); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { hzDsMsg("Pick the date.", true); return; }
-    var doc = { uid: w.uid, unit: w.unit, name: w.name, start: hzDsMs(d, st), end: hzDsEndMs(d, st, en), ruleId: "", edited: false, cancelled: false, note: note, createdBy: S.by, updatedAt: S.at };
+    var doc = { uid: w.uid, unit: w.unit, name: w.name, start: hzDsMs(d, st), end: hzDsEndMs(d, st, en), ruleId: "", edited: false, cancelled: false, note: note, createdBy: S.by, updatedAt: S.at, updatedBy: S.by, byUid: S.uid };
     if (!hzDsOvGate("", w.uid, doc.start, doc.end, "", w)) return;   // 12.919 / 9.377
     hzDsBlendSave(null, doc).then(function(msg) { hzDsDlgClose(); hzDsToast(msg || "Shift added"); hzDsLoad(); }).catch(function(e) { hzDsMsg("Not saved: " + e.message, true); });
     return;
@@ -23028,7 +23044,7 @@ function hzDsEditSave(id) {
   var start = hzDsMs(d, st), end = hzDsEndMs(d, st, en);
   if (!hzDsOvGate("", w.uid, start, end, id, w)) return;   // 12.919 / 9.377
   if (typeof hzOk === "function" && !hzOk(arguments, this, "Save the changes?\n" + hzDsDayLabel(d) + " " + st + " – " + en + " – " + (w.unit || w.name || "OPEN"))) return;   // 12.803 (Sam): ask before saving
-  var upd = { uid: w.uid, unit: w.unit, name: w.name, start: start, end: end, note: hzDsV("ds-e-note"), updatedAt: S.at, updatedBy: S.by };
+  var upd = { uid: w.uid, unit: w.unit, name: w.name, start: start, end: end, note: hzDsV("ds-e-note"), updatedAt: S.at, updatedBy: S.by, byUid: S.uid };
   if (s.ruleId) upd.edited = true;
   if (start !== s.start) upd.remindedFor = [];   // a new time → reminders go again
   var old = { start: s.start, end: s.end };   // 12.764: time taken off this day becomes open
