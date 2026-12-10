@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.392"; window.M_BUILD = BUILD;
+  var BUILD = "9.394"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -22398,7 +22398,9 @@ function hzDsOpenHtml() {
   var mineReq = {}; HZ_DS.myReqs.forEach(function(r) { if (r.status === "pending") mineReq[r.shiftId] = r; });
   // 12.767 (Sam: "it shows 2 open shifts, not one recurring shift"): the same weekday + times week after week = ONE recurring open shift
   var groups = {}, order = [];
-  HZ_DS.open.forEach(function(x) { var k = hzDsWkey(x); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(x); });
+  // 12.942 (Sam: "if someone is just dropping the shift temporarily they should show up as individual shifts"): a day someone dropped
+  // (droppedBy, or a changed day of a series – edited – or a piece split off) is listed on its own date, never as a recurring open shift
+  HZ_DS.open.forEach(function(x) { var k = (x.droppedBy || x.edited || x.splitFrom || !x.ruleId) ? "one|" + x.id : hzDsWkey(x);   /* 12.943: only days of a real open series group; a one-time shift (e.g. one someone dropped) is always on its own */ if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(x); });
   var singles = [], rec = [];
   order.forEach(function(k) { if (groups[k].length > 1) rec.push(groups[k]); else singles.push(groups[k][0]); });
   HZ_DS.openGroups = {}; rec.forEach(function(g) { HZ_DS.openGroups[g[0].id] = g; });
@@ -23150,7 +23152,7 @@ function hzDsDecideDrop(r, rref, sref, note, by) {   // 12.641: approved cancel 
       var keep = { uid: s.uid, unit: s.unit || "", name: s.name || "", ruleId: "", edited: false, cancelled: false, note: s.note || "", splitFrom: r.shiftId, remindedFor: Array.isArray(s.remindedFor) ? s.remindedFor : [], createdBy: me.unit || "", updatedAt: Date.now() };
       if (r.start > s.start) tx.set(db.collection("dispShifts").doc(), Object.assign({}, keep, { start: s.start, end: r.start }));
       if (r.end < s.end) tx.set(db.collection("dispShifts").doc(), Object.assign({}, keep, { start: r.end, end: s.end }));
-      tx.update(sref, { byUid: (HZ_DS.me || {}).uid || "", uid: "", unit: "", name: "", start: r.start, end: r.end, edited: s.ruleId ? true : !!s.edited, remindedFor: [], updatedAt: Date.now(), updatedBy: me.unit || "" });
+      tx.update(sref, { byUid: (HZ_DS.me || {}).uid || "", uid: "", unit: "", name: "", start: r.start, end: r.end, edited: s.ruleId ? true : !!s.edited, remindedFor: [], droppedBy: r.unit || "", updatedAt: Date.now(), updatedBy: me.unit || "" });
       tx.update(rref, { status: "approved", decisionNote: note, decidedBy: by, decidedAt: Date.now() });
     });
   }).then(function() { hzDsDlgClose(); hzDsToast("Approved — that time is an open shift now"); hzDsLoad(); }).catch(function(e) { hzDsMsg(e.message, true); });
