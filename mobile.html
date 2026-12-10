@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.409"; window.M_BUILD = BUILD;
+  var BUILD = "9.411"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -19541,7 +19541,7 @@ var HZ_PERMS = [
   // 12.664 (Sam): 🎒 Equipment Check (Part 800) — bag and rig checks, restock list, expiration dates
   { k: "fuel.view", opens: ["fuel"], area: "🚑 Vehicles", l: "See every vehicle's fuel (Fuel Status)", def: ["logistics"],   // 12.947
     where: "Vehicles ▸ Fuel Status",
-    on: "see each vehicle's fuel from Samsara, refreshed every 30 seconds",
+    on: "see each vehicle's fuel from Samsara, live",
     off: "they don't see the Fuel Status tile" },
   { k: "equip.use", opens: ["equip"], area: "🎒 Equipment Check", l: "Open Equipment Check", def: ["responder", "observer", "captain", "chief", "backup", "logistics"],
     where: "the Equipment Check tile",
@@ -23383,7 +23383,7 @@ function hzDsDecide(rid, ok) {
       var base = { uid: "", unit: "", name: "", ruleId: "", edited: false, cancelled: false, note: s.note || "", splitFrom: r.shiftId, createdBy: me.unit || "", updatedAt: Date.now() };
       if (r.start > s.start) tx.set(db.collection("dispShifts").doc(), Object.assign({}, base, { start: s.start, end: r.start }));
       if (r.end < s.end) tx.set(db.collection("dispShifts").doc(), Object.assign({}, base, { start: r.end, end: s.end }));
-      tx.update(sref, { uid: r.uid, unit: r.unit, name: r.name, start: r.start, end: r.end, edited: s.ruleId ? true : !!s.edited, remindedFor: [], updatedAt: Date.now(), updatedBy: me.unit || "" });
+      tx.update(sref, { fromReq: r.id, uid: r.uid, unit: r.unit, name: r.name, start: r.start, end: r.end, edited: s.ruleId ? true : !!s.edited, remindedFor: [], updatedAt: Date.now(), updatedBy: me.unit || "" });
       tx.update(rref, { status: "approved", decisionNote: note, decidedBy: by, decidedAt: Date.now() });
     });
   }).then(function() { hzDsDlgClose(); hzDsToast("Approved — the shift is " + (r.unit || "theirs")); hzDsLoad(); }).catch(function(e) { hzDsMsg(e.message, true); });
@@ -23396,7 +23396,7 @@ function hzDsDecideRepeat(r, rref, note, by) {
     var hits = []; sn.forEach(function(d) { var x = Object.assign({ id: d.id }, d.data()); if (!x.cancelled && !x.uid && hzDsDow(hzDsYmd(x.start)) === r.repeatDow && hzDsHm(x.start) === r.repeatSt && hzDsHm(x.end) === r.repeatEn) hits.push(x); });
     if (!hits.length) throw new Error("Those open shifts aren't open any more.");
     var b = db.batch(), rule = r.ruleId ? HZ_DS.rules[r.ruleId] : null;
-    hits.forEach(function(x) { b.update(db.collection("dispShifts").doc(x.id), { uid: r.uid, unit: r.unit || "", name: r.name || "", edited: x.ruleId && !(rule && !rule.uid && x.ruleId === r.ruleId) ? true : !!x.edited, remindedFor: [], updatedAt: now, updatedBy: me.unit || "", byUid: me.uid || "" }); });
+    hits.forEach(function(x) { b.update(db.collection("dispShifts").doc(x.id), { fromReq: r.id, uid: r.uid, unit: r.unit || "", name: r.name || "", edited: x.ruleId && !(rule && !rule.uid && x.ruleId === r.ruleId) ? true : !!x.edited, remindedFor: [], updatedAt: now, updatedBy: me.unit || "", byUid: me.uid || "" }); });
     if (rule && !rule.uid) b.update(db.collection("dispRules").doc(r.ruleId), { uid: r.uid, unit: r.unit || "", name: r.name || "", updatedAt: now });
     b.update(rref, { status: "approved", decisionNote: note, decidedBy: by, decidedAt: now, approvedCount: hits.length });
     return b.commit().then(function() { return hits.length; });
@@ -23414,7 +23414,7 @@ function hzDsDecideCover(r, rref, sref, note, by) {   // 12.746: approved cover 
       var keep = { uid: s.uid, unit: s.unit || "", name: s.name || "", ruleId: "", edited: false, cancelled: false, note: s.note || "", splitFrom: r.shiftId, remindedFor: Array.isArray(s.remindedFor) ? s.remindedFor : [], createdBy: me.unit || "", updatedAt: Date.now() };
       if (r.start > s.start) tx.set(db.collection("dispShifts").doc(), Object.assign({}, keep, { start: s.start, end: r.start }));
       if (r.end < s.end) tx.set(db.collection("dispShifts").doc(), Object.assign({}, keep, { start: r.end, end: s.end }));
-      tx.update(sref, { uid: r.coverUid, unit: r.coverUnit || "", name: r.coverName || "", start: r.start, end: r.end, coveredFor: r.unit || "", edited: s.ruleId ? true : !!s.edited, remindedFor: [], updatedAt: Date.now(), updatedBy: me.unit || "" });
+      tx.update(sref, { fromReq: r.id, uid: r.coverUid, unit: r.coverUnit || "", name: r.coverName || "", start: r.start, end: r.end, coveredFor: r.unit || "", edited: s.ruleId ? true : !!s.edited, remindedFor: [], updatedAt: Date.now(), updatedBy: me.unit || "" });
       tx.update(rref, { status: "approved", decisionNote: note, decidedBy: by, decidedAt: Date.now() });
     });
   }).then(function() { hzDsDlgClose(); hzDsLoad(); }).catch(function(e) { hzDsMsg(e.message, true); });
@@ -23431,8 +23431,8 @@ function hzDsDecideTrade(r, rref, sref, note, by) {   // 12.747: the two whole s
       if (B.uid !== r.coverUid) throw new Error(hzDsWhen(r.theirStart, r.theirEnd) + " is no longer " + (r.coverUnit || "theirs") + "'s shift.");
       if (A.start !== r.start || A.end !== r.end || B.start !== r.theirStart || B.end !== r.theirEnd) throw new Error("One of the shifts changed times since they agreed. Deny this one and ask them to send a new trade.");
       var now = Date.now();
-      tx.update(sref, { uid: r.coverUid, unit: r.coverUnit || "", name: r.coverName || "", tradedWith: r.unit || "", edited: A.ruleId ? true : !!A.edited, remindedFor: [], updatedAt: now, updatedBy: me.unit || "" });
-      tx.update(tref, { uid: r.uid, unit: r.unit || "", name: r.name || "", tradedWith: r.coverUnit || "", edited: B.ruleId ? true : !!B.edited, remindedFor: [], updatedAt: now, updatedBy: me.unit || "" });
+      tx.update(sref, { fromReq: r.id, uid: r.coverUid, unit: r.coverUnit || "", name: r.coverName || "", tradedWith: r.unit || "", edited: A.ruleId ? true : !!A.edited, remindedFor: [], updatedAt: now, updatedBy: me.unit || "" });
+      tx.update(tref, { fromReq: r.id, uid: r.uid, unit: r.unit || "", name: r.name || "", tradedWith: r.coverUnit || "", edited: B.ruleId ? true : !!B.edited, remindedFor: [], updatedAt: now, updatedBy: me.unit || "" });
       tx.update(rref, { status: "approved", decisionNote: note, decidedBy: by, decidedAt: now });
     });
   }).then(function() { hzDsDlgClose(); hzDsLoad(); }).catch(function(e) { hzDsMsg(e.message, true); });
@@ -23447,7 +23447,7 @@ function hzDsDecideDrop(r, rref, sref, note, by) {   // 12.641: approved cancel 
       var keep = { uid: s.uid, unit: s.unit || "", name: s.name || "", ruleId: "", edited: false, cancelled: false, note: s.note || "", splitFrom: r.shiftId, remindedFor: Array.isArray(s.remindedFor) ? s.remindedFor : [], createdBy: me.unit || "", updatedAt: Date.now() };
       if (r.start > s.start) tx.set(db.collection("dispShifts").doc(), Object.assign({}, keep, { start: s.start, end: r.start }));
       if (r.end < s.end) tx.set(db.collection("dispShifts").doc(), Object.assign({}, keep, { start: r.end, end: s.end }));
-      tx.update(sref, { byUid: (HZ_DS.me || {}).uid || "", uid: "", unit: "", name: "", start: r.start, end: r.end, edited: s.ruleId ? true : !!s.edited, remindedFor: [], droppedBy: r.unit || "", updatedAt: Date.now(), updatedBy: me.unit || "" });
+      tx.update(sref, { fromReq: r.id, byUid: (HZ_DS.me || {}).uid || "", uid: "", unit: "", name: "", start: r.start, end: r.end, edited: s.ruleId ? true : !!s.edited, remindedFor: [], droppedBy: r.unit || "", updatedAt: Date.now(), updatedBy: me.unit || "" });
       tx.update(rref, { status: "approved", decisionNote: note, decidedBy: by, decidedAt: Date.now() });
     });
   }).then(function() { hzDsDlgClose(); hzDsToast("Approved — that time is an open shift now"); hzDsLoad(); }).catch(function(e) { hzDsMsg(e.message, true); });
@@ -24442,7 +24442,7 @@ function hzFuelOpen() {
     var pg = hzFuelPage();
     if (!pg || !pg.classList.contains("active")) { clearInterval(HZ_FUEL.timer); HZ_FUEL.timer = 0; return; }   // left the page
     if (document.visibilityState === "visible") hzFuelLoad();
-  }, 30000);
+  }, 5000);   // 12.960 (Sam: "Samsara connection should be live"): every 5 s, like the live map
 }
 document.addEventListener("visibilitychange", function() { var pg = hzFuelPage(); if (document.visibilityState === "visible" && pg && pg.classList.contains("active")) hzFuelLoad(); });
 function hzFuelLoad() {
@@ -24470,7 +24470,7 @@ function hzFuelDraw(r) {
       + (v.time ? '<div class="hz-fuel-when">Reading from ' + hzFuelEsc(hzFuelAgo(v.time)) + '</div>' : '') + '</div>';
   }).join("") : '<div class="hz-fuel-empty">No vehicles found in Samsara.</div>';
   var st = document.getElementById("hz-fuel-st");
-  if (st) { var d = new Date(r.at || Date.now()); st.textContent = "Updated " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2) + ":" + ("0" + d.getSeconds()).slice(-2) + " – refreshes every 30 seconds"; }
+  if (st) { var d = new Date(r.at || Date.now()); st.textContent = "Updated " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2) + ":" + ("0" + d.getSeconds()).slice(-2) + " – live"; }
 }
 
 </script>
