@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.955">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.958">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -3580,7 +3580,7 @@ document.addEventListener("error", function (e) {
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.955</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.958</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -23567,7 +23567,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.955";
+var DESKTOP_VERSION = "12.958";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -29976,6 +29976,12 @@ function mDivertAndAssign(unitId, fromCallId) {
 function mDoAssign(unitId) {
   var callId = mDispSelectedCallId, crewIdx = mAssignSheetCrewIdx, role = mAssignSheetRole;
   if (!callId || role === null) return;
+  // 12.956 (Sam: "why is 35 assigned twice"): a second tap while the first save is still going (or picking the unit that is
+  // already in that slot) wrote a second "assigned" line. One save at a time per slot, and the same unit again is ignored.
+  var _lk = callId + "|" + crewIdx + "|" + role + "|" + unitId + "|" + mAssignSheetMode;
+  if (window._mAssignBusy && window._mAssignBusy[_lk] && Date.now() - window._mAssignBusy[_lk] < 8000) return;
+  window._mAssignBusy = window._mAssignBusy || {}; window._mAssignBusy[_lk] = Date.now();
+  setTimeout(function() { if (window._mAssignBusy) delete window._mAssignBusy[_lk]; }, 8000);
   db.collection("activeCalls").doc(callId).get().then(function(snap) {
     if (!snap.exists) return "skip";
     var call = snap.data();
@@ -30014,6 +30020,7 @@ function mDoAssign(unitId) {
       return db.collection("activeCalls").doc(callId).update({ crews: crews, unitDetails: ud, updatedAt: new Date().toISOString(), callEvents: mEvtUnion(mEvt((prevRig && prevRig !== unitId ? "Crew " + (crewIdx+1) + " diverted from " + prevRig + " to alternate vehicle " + unitId : "Rig " + unitId + " selected for Crew " + (crewIdx+1)) + (divert ? " — diverting from " + divert.address + ", responding to scene" : ""), "🚑", "#ffc84a", "assign")) })
         .then(function() { mRigAssignedCopy(Object.assign({}, call, { id: callId, crews: crews, unitDetails: ud }), crewIdx, unitId, prevRig); });
     } else {
+      if (crews[crewIdx][role] === unitId) { mCloseAllSheets(); return "skip"; }   // 12.956: already in this slot – nothing to log
       crews[crewIdx][role] = unitId;
       var assignedUnits = [];
       crews.forEach(function(c) { Object.keys(c).forEach(function(k) { if (k!=="rig" && c[k] && c[k]!=="__added__") assignedUnits.push(c[k]); }); });
@@ -31073,7 +31080,8 @@ function mBuildDispTimeline(call) {
   var entries = [];
   if (events.length) {
     // TRUE RUNNING LOG — every action, in the order it happened, with who did it
-    events.forEach(function(ev) { entries.push({ time: ev.time || "", icon: ev.icon || "⚡", text: hzAvailEv(call, ev.text), color: ev.color || "var(--gray)", by: ev.by || "", at: ev.createdAt || "" }); });
+    var _seenAs = {};   /* 12.956: the same "X assigned" twice in the same minute shows once (older calls) */
+    events.forEach(function(ev) { if (/ assigned$/.test(ev.text)) { var _k = ev.text + "|" + (ev.time || ""); if (_seenAs[_k]) return; _seenAs[_k] = 1; } entries.push({ time: ev.time || "", icon: ev.icon || "⚡", text: hzAvailEv(call, ev.text), color: ev.color || "var(--gray)", by: ev.by || "", at: ev.createdAt || "" }); });
     try { hzMsgTimelineEntries(call).forEach(function(x) { entries.push(x); }); } catch (e) {}   // 12.77 / 5.35: 💬 messages
     // 12.105 / 5.60: the cancel note is the same as the ✕ "Call Cancelled" line below — show it once
     (call.callNotes || []).forEach(function(nn) { if (nn && nn.text && !(call.status === "cancelled" && /^Call Cancelled — /.test(nn.text))) entries.push({ time: nn.time || "", icon: "📝", text: nn.text, color: "var(--gray)", by: nn.by || "", at: nn.createdAt || "" }); });
@@ -40567,7 +40575,7 @@ function hzDsOpen() {
   var quick = hzDsCacheLoad(); if (quick) { try { hzDsDraw(); } catch (e) { quick = false; } }
   HZ_DS.loadN = (HZ_DS.loadN || 0) + 1; var n = HZ_DS.loadN;
   setTimeout(function() { if (HZ_DS.loadN !== n || HZ_DS.loadedN === n || quick) return; var b = document.querySelector("#hz-ds-pop .hz-tl-body"); if (b && /Loading/.test(b.textContent)) b.innerHTML = '<div class="hz-kb-empty">The schedule is taking longer than usual – the connection may be slow.<br><br><button class="hz-kb-btn" onclick="hzDsOpen()">Try again</button></div>'; }, 12000);
-  hzDsLoadMe().then(hzDsLoad).then(function() { HZ_DS.loadedN = n; });
+  hzDsLoadMe().then(hzDsLoad).then(function() { HZ_DS.loadedN = n; hzDsLiveStart(); });   // 12.958: + live refresh
 }
 var HZ_DS_KEEP = ["me", "admin", "coord", "shifts", "now", "next", "open", "mine", "myReqs", "cfg", "coverReqs", "dispatchers", "reqs", "rules", "phones"];
 function hzDsCacheKey() { var u = firebase.auth && firebase.auth().currentUser; return u ? "hzDsCache_" + u.uid : ""; }
@@ -40584,8 +40592,33 @@ function hzDsCacheLoad() {
     return true;
   } catch (e) { return false; }
 }
+// 12.958 (Sam: "on PC it was showing no requests, on mobile it was showing 3 requests and open shifts"): the schedule was only read
+// when it was opened, so a screen left open (or drawn from this device's saved copy) kept showing old requests / open shifts.
+// While the schedule is open it now listens to requests and upcoming shifts and refreshes itself a moment after any change
+// (it waits while a pop-up is open, so nothing you are typing is wiped), and again whenever you come back to the window.
+function hzDsLiveStop() { (HZ_DS.liveOff || []).forEach(function(f) { try { f(); } catch (e) {} }); HZ_DS.liveOff = []; clearTimeout(HZ_DS.liveT); if (HZ_DS.liveVis) { document.removeEventListener("visibilitychange", HZ_DS.liveVis); window.removeEventListener("focus", HZ_DS.liveVis); HZ_DS.liveVis = null; } }
+function hzDsLiveKick() {
+  clearTimeout(HZ_DS.liveT);
+  HZ_DS.liveT = setTimeout(function() {
+    if (!document.getElementById("hz-ds-pop")) return hzDsLiveStop();
+    if (document.getElementById("hz-ds-dlg")) return hzDsLiveKick();   // a pop-up is open – try again shortly
+    hzDsLoad();
+  }, 1500);
+}
+function hzDsLiveStart() {
+  hzDsLiveStop();
+  var me = HZ_DS.me || {}, now = Date.now(), qs = [], C = function(n) { return db.collection(n); };
+  if (HZ_DS.coord) qs.push(C("dispRequests").where("status", "==", "pending"));
+  if (me.uid) { qs.push(C("dispRequests").where("uid", "==", me.uid)); qs.push(C("dispRequests").where("coverUid", "==", me.uid)); }
+  qs.push(C("dispShifts").where("start", ">=", now - 86400000).where("start", "<=", now + 60 * 86400000));
+  qs.forEach(function(q) { var first = true;
+    try { HZ_DS.liveOff.push(q.onSnapshot(function() { if (first) { first = false; return; } hzDsLiveKick(); }, function() {})); } catch (e) {} });
+  var last = Date.now();
+  HZ_DS.liveVis = function() { if (document.hidden || Date.now() - last < 10000) return; last = Date.now(); hzDsLiveKick(); };
+  document.addEventListener("visibilitychange", HZ_DS.liveVis); window.addEventListener("focus", HZ_DS.liveVis);
+}
 function hzDsClose(fromBack) {
-  hzDsDlgClose();
+  hzDsDlgClose(); hzDsLiveStop();
   var o = document.getElementById("hz-ds-pop"); if (o) o.remove();
   if (HZ_DS.hist) { HZ_DS.hist = false; if (!fromBack && history.state && history.state.hzOv === "ds" && typeof mNav !== "undefined") { mNav.skipPop++; history.back(); } }
 }
@@ -41472,6 +41505,21 @@ function hzDsReqPart(p) { document.getElementById("ds-q-times").style.display = 
 function hzDsPartMs(s, hm) {   // a time inside the shift (which may cross midnight)
   var a = hzDsMs(hzDsYmd(s.start), hm); if (a < s.start) a = hzDsMs(hzDsAddDays(hzDsYmd(s.start), 1), hm); return a;
 }
+// 12.956 (Sam: "dispatchers are stating that after they drop a shift they have to refresh the page to show updates"): the server
+// makes the drop a moment after the request is written (longer when it's waking up), so the one reload 4 s later often came too early.
+// Now the page shows it as open right away, then listens to the request and reloads the moment the server has done it (up to 2 min).
+function hzDsWatchDrop(ref, s) {
+  try { if (s) { s.uid = ""; s.unit = ""; s.name = ""; s.droppedBy = (HZ_DS.me || {}).unit || ""; } hzDsDraw(); } catch (e) {}
+  if (!ref || !ref.onSnapshot) { setTimeout(hzDsLoad, 4000); return; }
+  var off = null, done = false, stop = function() { if (off) { try { off(); } catch (e) {} off = null; } };
+  off = ref.onSnapshot(function(snap) {
+    var st = snap && snap.exists ? (snap.data() || {}).status : "";
+    if (done || !st || st === "pending") return;
+    done = true; stop(); hzDsLoad();
+    if (st === "denied") hzDsToast("The drop didn't go through – the shift is still yours", true);
+  }, function() { stop(); hzDsLoad(); });
+  setTimeout(function() { if (!done) { done = true; stop(); hzDsLoad(); } }, 120000);
+}
 function hzDsReqSend(id) {
   var s = hzDsFind(id), me = HZ_DS.me || {}; if (!s) return;
   var part = document.getElementById("ds-q-part").classList.contains("on"), start = s.start, end = s.end;
@@ -41492,7 +41540,7 @@ function hzDsReqSend(id) {
   var rep = kind === "take" && HZ_DS.reqRepeat && (HZ_DS.openGroups || {})[id];   // 12.767: every week
   db.collection("dispRequests").add(Object.assign({ kind: kind, shiftId: id, uid: me.uid, unit: me.unit, name: me.name, start: rep ? s.start : start, end: rep ? s.end : end, full: rep ? true : start === s.start && end === s.end, note: hzDsV("ds-q-note"), status: "pending", createdAt: Date.now() },
     rep ? { repeat: true, repeatDow: hzDsDow(hzDsYmd(s.start)), repeatSt: hzDsHm(s.start), repeatEn: hzDsHm(s.end), ruleId: s.ruleId || "" } : {}))
-    .then(function() { hzDsDlgClose(); hzDsToast(kind === "drop" ? "Shift dropped — that time is an open shift now" : "Request sent to the dispatch coordinator"); hzDsLoad(); if (kind === "drop") setTimeout(hzDsLoad, 4000); /* 12.937 (Sam: remove the approve / deny step when a dispatcher drops a shift): the server drops it at once */ }).catch(function(e) { hzDsMsg("Not sent: " + e.message, true); });
+    .then(function(ref) { hzDsDlgClose(); hzDsToast(kind === "drop" ? "Shift dropped — that time is an open shift now" : "Request sent to the dispatch coordinator"); hzDsLoad(); if (kind === "drop") hzDsWatchDrop(ref, s); /* 12.956: refresh as soon as the server has dropped it */ /* 12.937 (Sam: remove the approve / deny step when a dispatcher drops a shift): the server drops it at once */ }).catch(function(e) { hzDsMsg("Not sent: " + e.message, true); });
 }
 function hzDsReqCancel(rid) { db.collection("dispRequests").doc(rid).update({ status: "cancelled" }).then(function() { hzDsToast("Request cancelled"); hzDsLoad(); }).catch(function(e) { hzDsToast(e.message, true); }); }
 // ── coordinator: approve / deny ──
