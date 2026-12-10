@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.404"; window.M_BUILD = BUILD;
+  var BUILD = "9.406"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -22510,10 +22510,8 @@ function hzDsConflictPick(i) {
   var x = (HZ_DS.conflicts || [])[i]; if (!x) return;
   var a = x.a, b = x.b, who = function(s) { return hzDsEsc(((s.unit || "") + " " + (s.name || "")).trim() || "this dispatcher"); };
   var btns = '';
-  if (b.start > a.start && b.end > a.end) btns += '<button class="hz-ds-dbtn" onclick="hzDsConflictFix(' + i + ',\'endA\')">End ' + who(a) + ' at ' + hzDsHm(b.start) + '<br><small>' + hzDsDayLabel(hzDsYmd(a.start)) + ' ' + hzDsHm(a.start) + ' – ' + hzDsHm(b.start) + '</small></button>'
-    + '<button class="hz-ds-dbtn" onclick="hzDsConflictFix(' + i + ',\'startB\')">Start ' + who(b) + ' at ' + hzDsHm(a.end) + '<br><small>' + hzDsDayLabel(hzDsYmd(a.end)) + ' ' + hzDsHm(a.end) + ' – ' + hzDsHm(b.end) + '</small></button>';
-  btns += '<button class="hz-ds-dbtn" onclick="hzDsDlgClose();hzDsEdit(\'' + a.id + '\', true)">✏️ Change ' + who(a) + '\'s shift<br><small>' + hzDsDayLabel(hzDsYmd(a.start)) + ' ' + hzDsRange(a) + '</small></button>'
-    + '<button class="hz-ds-dbtn" onclick="hzDsDlgClose();hzDsEdit(\'' + b.id + '\', true)">✏️ Change ' + who(b) + '\'s shift<br><small>' + hzDsDayLabel(hzDsYmd(b.start)) + ' ' + hzDsRange(b) + '</small></button>';
+  if (b.start > a.start && b.end > a.end) btns += '<button class="hz-ds-dbtn" onclick="hzDsConflictFix(' + i + ',\'endA\')">End ' + who(a) + ' at ' + hzDsHm(b.start) + '<br><small>' + hzDsDayLabel(hzDsYmd(a.start)) + ' ' + hzDsHm(a.start) + ' – ' + hzDsHm(b.start) + '</small></button>';   /* 12.954 (Sam): only End A + Change B */
+  btns += '<button class="hz-ds-dbtn" onclick="hzDsDlgClose();hzDsEdit(\'' + b.id + '\', true)">✏️ Change ' + who(b) + '\'s shift<br><small>' + hzDsDayLabel(hzDsYmd(b.start)) + ' ' + hzDsRange(b) + '</small></button>';
   hzDsDlg("⚠️ Resolve conflict", '<div style="margin:0 0 10px">' + who(a) + ' and ' + who(b) + ' overlap. Pick a fix:</div><div class="hz-ds-dmenu">' + btns
     + '</div><div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Close</button></div>');
 }
@@ -22813,7 +22811,7 @@ function hzDsShiftSave(kind) {
     var d = hzDsV("ds-f-date"); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { hzDsMsg("Pick the date.", true); return; }
     var doc = { uid: w.uid, unit: w.unit, name: w.name, start: hzDsMs(d, st), end: hzDsEndMs(d, st, en), ruleId: "", edited: false, cancelled: false, note: note, createdBy: S.by, updatedAt: S.at, updatedBy: S.by, byUid: S.uid };
     if (!hzDsOvGate("", w.uid, doc.start, doc.end, "", w)) return;   // 12.919 / 9.377
-    hzDsBlendSave(null, doc).then(function(msg) { hzDsDlgClose(); hzDsToast(msg || "Shift added"); hzDsLoad(); }).catch(function(e) { hzDsMsg("Not saved: " + e.message, true); });
+    hzDsSpanOvCheck(w, doc.start, doc.end, "").then(function(ov) { if (ov) throw { hzOv: ov }; return hzDsBlendSave(null, doc); }).then(function(msg) { hzDsDlgClose(); hzDsToast(msg || "Shift added"); hzDsLoad(); }).catch(function(e) { hzDsMsg(e && e.hzOv ? e.hzOv : "Not saved: " + e.message, true); });
     return;
   }
   var days = Array.prototype.map.call(document.querySelectorAll(".ds-f-day:checked"), function(x) { return +x.value; });
@@ -22824,9 +22822,9 @@ function hzDsShiftSave(kind) {
   var ref = db.collection("dispRules").doc();
   var rule = { uid: w.uid, unit: w.unit, name: w.name, days: days, startTime: st, endTime: en, every: +hzDsV("ds-f-every") || 1, from: from, until: until, note: note, active: true, createdBy: S.by, updatedAt: S.at, byUid: (HZ_DS.me || {}).uid || "" };
   var bad = hzDsRuleClash(rule, ""); if (bad) { hzDsMsg(bad, true); return; }
-  ref.set(rule).then(function() { rule.id = ref.id; return hzDsMaterialize(rule, {}); }).then(function(n) { return hzDsBlendFor(w.uid).then(function(r) { return [n, r]; }); }).then(function(x) {
+  hzDsRuleOvCheck(rule, "").then(function(ov) { if (ov) throw { hzOv: ov }; return ref.set(rule); }).then(function() { rule.id = ref.id; return hzDsMaterialize(rule, {}); }).then(function(n) { return hzDsBlendFor(w.uid).then(function(r) { return [n, r]; }); }).then(function(x) {
     hzDsDlgClose(); hzDsToast(x[1].rules ? "Blended with the existing series into one longer shift" : "Recurring shifts added (" + x[0] + " on the schedule)"); hzDsLoad();
-  }).catch(function(e) { hzDsMsg("Not saved: " + e.message, true); });
+  }).catch(function(e) { hzDsMsg(e && e.hzOv ? e.hzOv : "Not saved: " + e.message, true); });
 }
 // write a rule's shifts for the next 90 days (keeps any day already changed by hand or cancelled)
 function hzDsMaterialize(rule, existing) {
@@ -23092,7 +23090,7 @@ function hzDsEditSave(id) {
   if (s.ruleId) upd.edited = true;
   if (start !== s.start) upd.remindedFor = [];   // a new time → reminders go again
   var old = { start: s.start, end: s.end };   // 12.764: time taken off this day becomes open
-  hzDsBlendSave(s, upd).then(function(msg) { return hzDsOpenGaps([old], [{ start: start, end: end }]).then(function() { return msg; }); }).then(function(msg) { hzDsDlgClose(); hzDsToast(msg || "Shift changed"); hzDsLoad(); }).catch(function(e) { hzDsMsg("Not saved: " + e.message, true); });
+  hzDsSpanOvCheck(w, start, end, id).then(function(ov) { if (ov) throw { hzOv: ov }; return hzDsBlendSave(s, upd); }).then(function(msg) { return hzDsOpenGaps([old], [{ start: start, end: end }]).then(function() { return msg; }); }).then(function(msg) { hzDsDlgClose(); hzDsToast(msg || "Shift changed"); hzDsLoad(); }).catch(function(e) { hzDsMsg(e && e.hzOv ? e.hzOv : "Not saved: " + e.message, true); });
 }
 // 12.756 (Sam: "remove the Remove this shift — we work on a 24-hour basis, so you should be able to make it open but never delete"):
 // the shift stays on the schedule with no dispatcher, shows in Open shifts, and the open-shift WhatsApp goes out
@@ -23134,6 +23132,41 @@ function hzDsRuleAll(rid) {   // every shift of this series
   return db.collection("dispShifts").where("ruleId", "==", rid).get().then(function(snap) { var a = []; snap.forEach(function(d) { a.push(Object.assign({ id: d.id }, d.data())); }); return a; });
 }
 function hzDsRuleFuture(rid) { return hzDsRuleAll(rid).then(function(a) { return a.filter(function(x) { return x.start >= Date.now(); }); }); }
+// 12.954: the same check straight from the database for one shift (the page only holds the weeks you've looked at)
+function hzDsSpanOvCheck(w, start, end, selfId) {
+  var me = String((w && (w.unit || w.name)) || "").toLowerCase();
+  return db.collection("dispShifts").where("start", ">=", start - 86400000).get().then(function(sn) {
+    var hits = [];
+    sn.forEach(function(d) { var x = Object.assign({ id: d.id }, d.data());
+      if (x.id === selfId || x.cancelled || !(x.uid || x.unit || x.name)) return;
+      if (w.uid && x.uid === w.uid) return;
+      if (!w.uid && !x.uid && me && String(x.unit || x.name || "").toLowerCase() === me) return;
+      if (x.end > start && x.start < end) hits.push(x); });
+    if (!hits.length) return "";
+    return "⚠️ Not saved – this overlaps " + hits.map(function(x) { return (x.unit ? x.unit + " " : "") + (x.name || "") + " (" + hzDsDayLabel(hzDsYmd(x.start)) + " " + hzDsRange(x) + ")"; }).join(", ") + ". Change the times so they don't overlap (or change that shift first).";
+  });
+}
+// 12.954 (Sam: "block me from making a shift that overlaps"): a repeating series is checked too – every day it would put on the
+// schedule (next 90 days) against everyone else's shifts. Open shifts and the same dispatcher's own shifts don't count.
+function hzDsRuleOvCheck(rule, rid) {
+  var today = hzDsYmd(Date.now()), now = Date.now();
+  var occ = hzDsOccur(rule, (rule.from && rule.from > today) ? rule.from : today, hzDsAddDays(today, 90)).filter(function(o) { return o.end > now; });
+  if (!occ.length) return Promise.resolve("");
+  var lo = occ[0].start, hi = occ[occ.length - 1].end, me = String(rule.unit || rule.name || "").toLowerCase();
+  return db.collection("dispShifts").where("start", ">=", lo - 86400000).get().then(function(sn) {
+    var hits = [], seen = {};
+    sn.forEach(function(d) { var x = Object.assign({ id: d.id }, d.data());
+      if (x.cancelled || !(x.uid || x.unit || x.name) || x.start > hi) return;
+      if (rid && x.ruleId === rid) return;   /* this series' own days (being replaced) */
+      if (rule.uid && x.uid === rule.uid) return;
+      if (!rule.uid && !x.uid && me && String(x.unit || x.name || "").toLowerCase() === me) return;
+      occ.forEach(function(o) { if (!seen[x.id] && x.end > o.start && x.start < o.end) { seen[x.id] = 1; hits.push(x); } }); });
+    if (!hits.length) return "";
+    hits.sort(function(a, b) { return a.start - b.start; });
+    var list = hits.slice(0, 4).map(function(x) { return (x.unit ? x.unit + " " : "") + (x.name || "") + " (" + hzDsDayLabel(hzDsYmd(x.start)) + " " + hzDsRange(x) + ")"; }).join(", ");
+    return "⚠️ Not saved – this series overlaps " + list + (hits.length > 4 ? " and " + (hits.length - 4) + " more" : "") + ". Change the days or times so they don't overlap (or change those shifts first).";
+  });
+}
 function hzDsRuleSave(rid) {
   var r = HZ_DS.rules[rid]; if (!r) return;
   var w = hzDsWhoFields(hzDsV("ds-r-who")), st = hzDsV("ds-r-st"), en = hzDsV("ds-r-en");
@@ -23143,7 +23176,7 @@ function hzDsRuleSave(rid) {
   delete nr.id;
   var bad = hzDsRuleClash(nr, rid); if (bad) { hzDsMsg(bad, true); return; }
   hzDsMsg("Saving…");
-  db.collection("dispRules").doc(rid).set(nr).then(function() { return hzDsRuleAll(rid); }).then(function(all) {
+  hzDsRuleOvCheck(nr, rid).then(function(ov) { if (ov) throw { hzOv: ov }; return db.collection("dispRules").doc(rid).set(nr); }).then(function() { return hzDsRuleAll(rid); }).then(function(all) {
     var keep = {}, b = db.batch(), now = Date.now();
     var olds = [];   // 12.764
     all.forEach(function(x) { if ((x.edited && !hzDsRedoable(x)) || x.cancelled || x.start < now) keep[x.id] = x; else { olds.push(x); b.delete(db.collection("dispShifts").doc(x.id)); } });   // 12.763: hand edits are re-made from the recurring shift   // started / past / hand-changed days stay
@@ -23151,7 +23184,7 @@ function hzDsRuleSave(rid) {
     // future hand-edited days that still have the old dispatcher (their changed times stay); days given to someone else or made open stay
     if (w.uid !== r.uid) all.forEach(function(x) { if (keep[x.id] && !x.cancelled && x.start >= now && x.uid === r.uid) { b.update(db.collection("dispShifts").doc(x.id), { uid: w.uid, unit: w.unit, name: w.name, remindedFor: [], updatedAt: now }); } });
     return b.commit().then(function() { nr.id = rid; return hzDsMaterialize(nr, keep); }).then(function() { return hzDsOpenGaps(olds, []); });
-  }).then(function() { return hzDsBlendFor(w.uid); }).then(function(r) { hzDsDlgClose(); hzDsToast(r.rules ? "Series changed and blended with the one next to it" : "Series changed"); hzDsLoad(); }).catch(function(e) { hzDsMsg("Not saved: " + e.message, true); });
+  }).then(function() { return hzDsBlendFor(w.uid); }).then(function(r) { hzDsDlgClose(); hzDsToast(r.rules ? "Series changed and blended with the one next to it" : "Series changed"); hzDsLoad(); }).catch(function(e) { hzDsMsg(e && e.hzOv ? e.hzOv : "Not saved: " + e.message, true); });
 }
 // 12.764 (Sam: "when I shortened the recurring shift it should have made an open shift for the remainder of the time"): we work 24 h —
 // time taken off a shift (shorter times, a day removed from the recurring shift) becomes an open shift, unless someone else already has it
