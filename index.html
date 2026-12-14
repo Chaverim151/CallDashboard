@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.990">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.991">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -3583,7 +3583,7 @@ document.addEventListener("error", function (e) {
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.990</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.991</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -23570,7 +23570,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.990";
+var DESKTOP_VERSION = "12.991";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -39609,7 +39609,7 @@ function hzEqExpFormHtml() {
     var st = hzEqStatus(f.perish[n]), na = !!(f.na && f.na[n]);
     if (na) { h += '<div class="hz-eq-item exp ok"><div class="w"><b>' + hzEqEsc(n) + '</b><small class="st">Not in this bag</small></div><button class="hz-eq-pm" onclick="hzEqNa(' + pi + ')">Add a date</button></div>'; return; }
     h += '<div class="hz-eq-item exp ' + st.cls + (f.showNeed && !f.perish[n] ? ' need' : '') + '"><div class="w"><b>' + hzEqEsc(n) + '</b><small class="st">' + st.txt + (st.cls === "ok" ? ' – expires in ' + st.span : '') + (f.perish[n] ? ' – ' + hzEqMdy(f.perish[n]) : '') + '</small></div>'
-      + '<input type="date" class="hz-eq-date" value="' + hzEqEsc(f.perish[n]) + '" onchange="hzEqSetDate(' + pi + ',this.value)" aria-label="Expiration date — ' + hzEqEsc(n) + '">'
+      + '<input type="date" class="hz-eq-date" value="' + hzEqEsc(f.perish[n]) + '" onchange="hzEqDateIn(' + pi + ',this)" onblur="hzEqDateOut()" aria-label="Expiration date — ' + hzEqEsc(n) + '">'
       + '<button class="hz-eq-pm cam" title="Read the date from a picture" onclick="hzEqPhoto(' + pi + ')">📷</button>'
       + (f.perish[n] ? '' : '<button class="hz-eq-pm" title="This bag doesn\'t carry it" onclick="hzEqNa(' + pi + ')">Not in bag</button>') + '</div>';
   });
@@ -39647,6 +39647,25 @@ function hzEqListFormHtml() {
 function hzEqMark(k, v) { var f = HZ_EQ.form; if (f.items[k] === v) delete f.items[k]; else f.items[k] = v; hzEqDraw(); }
 function hzEqAns(k, v) { var f = HZ_EQ.form; if (f.ans[k] === v) delete f.ans[k]; else f.ans[k] = v; hzEqDraw(); }
 function hzEqAllPresent(si) { var f = HZ_EQ.form; f.list[si].items.forEach(function(it, ii) { f.items[si + "|" + ii] = true; }); hzEqDraw(); }
+// 12.991 (Sam: "in rig checks, every time I entered a date I'd click the month and it would put in a random date … then go back and forth"):
+// the browser reports a change as soon as the month, day and year boxes make ANY valid date (e.g. the moment the month is typed into a date
+// that already had a day and year, or a 1-digit year), and every change used to redraw the whole form – which threw away the box you were
+// typing in and kept that half-typed date. Now a change only stores the date; the form is redrawn once you leave the date boxes.
+// A year outside 2000 – 2099 (still being typed) isn't kept.
+function hzEqDateOk(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || "") && +v.slice(0, 4) >= 2000 && +v.slice(0, 4) <= 2099; }
+function hzEqDateIn(pi, el) {
+  var f = HZ_EQ.form, n = f && Object.keys(f.perish)[pi]; if (n == null) return;
+  var v = el && el.value || "";
+  f.perish[n] = hzEqDateOk(v) ? v : ""; HZ_EQ.datePend = true;
+  if (el) el.classList.toggle("hz-eq-date-bad", !!v && !hzEqDateOk(v));
+}
+function hzEqDateOut() {
+  setTimeout(function() {
+    var a = document.activeElement; if (a && a.classList && a.classList.contains("hz-eq-date")) return;   // moved to the next date box – keep typing
+    if (!HZ_EQ.datePend) return; HZ_EQ.datePend = false;
+    hzEqDraw();   /* keeps its own scroll place */
+  }, 250);
+}
 function hzEqSetDate(pi, v) { var f = HZ_EQ.form, n = Object.keys(f.perish)[pi]; if (n == null) return; f.perish[n] = /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : ""; hzEqDraw(); }
 // 📷 → shrink the picture → server equipReadDate (Gemini) → confirm in an in-app dialog
 function hzEqPhoto(pi) {
@@ -43158,5 +43177,6 @@ function hzOremRead() {   // → the settings to save, or null (with a message) 
 </script>
 <style id="hz-or-look">/* 12.989 */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or input#orem-df.hz-or-t,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or input#orem-dt.hz-or-t{width:72px !important;max-width:72px !important;flex:none !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or{margin-top:18px;border-top:1px solid rgba(212,160,23,.35);padding-top:14px}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-title{font-weight:800;font-size:1rem;margin:0 0 4px}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-p{font-size:.82rem;opacity:.85;line-height:1.45;margin:2px 0 8px;text-transform:none;letter-spacing:normal}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-sec{margin:12px 0}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-h{font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#d4a017;margin:0 0 6px}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) label.hz-or-ck{display:flex !important;align-items:center;gap:8px;margin:5px 0;font-size:.88rem !important;text-transform:none !important;letter-spacing:normal !important;font-weight:500;cursor:pointer;width:auto !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) label.hz-or-ck input{width:18px !important;height:18px !important;margin:0 !important;flex:none;accent-color:#d4a017}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-lv{border:1px solid rgba(212,160,23,.45);border-radius:10px;padding:10px 12px;margin:0 0 8px}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-lvh{display:flex;align-items:center;gap:10px;margin:0 0 8px}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-lvn{font-weight:800}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-grid{display:grid;grid-template-columns:max-content 1fr;gap:6px 12px;align-items:center;font-size:.86rem}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-k{opacity:.85;text-transform:none;letter-spacing:normal}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-amt{display:inline-flex;gap:6px;align-items:center}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or input:not([type=checkbox]):not([type=radio]),html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or select{width:auto !important;min-width:0 !important;height:32px !important;padding:4px 8px !important;margin:0 !important;font-size:.86rem !important;border-radius:7px !important;box-sizing:border-box}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-amt input{width:64px !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-amt select{width:88px !important;background-image:none !important;padding-right:8px !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-name{width:150px !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) input.hz-or-head{width:100% !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-day{display:flex;align-items:center;gap:8px;flex-wrap:wrap}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-or-day label.hz-or-ck{margin:5px 0}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) input.hz-or-t{width:70px !important;text-align:center}</style>
 <style id="hz-tb-same">/* 12.990 (Sam: "make all micro buttons in the taskbar the same size") */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .topbar-right > button,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .m-topbar-right > button{height:34px !important;min-height:34px !important;max-height:34px !important;padding-top:0 !important;padding-bottom:0 !important;box-sizing:border-box !important;line-height:1 !important;vertical-align:middle !important;margin-top:0 !important;margin-bottom:0 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .topbar-right > button.hz-gear-ic,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .m-topbar-right > button.hz-gear-ic,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .topbar-right > button.hz-bell-slot,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .m-topbar-right > button.hz-bell-slot{width:40px !important;min-width:40px !important;max-width:40px !important;padding:0 !important;justify-content:center !important;align-items:center !important;position:relative}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-bell-slot:not([style*="none"]){display:inline-flex !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-bell-slot svg.hz-ic,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-gear-ic svg.hz-ic{width:20px !important;height:20px !important;margin:0 !important}</style>
+<style id="hz-eq-date-look">/* 12.991 */ html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) input.hz-eq-date.hz-eq-date-bad{border-color:#ff3b30 !important}</style>
 </body>
 </html>
