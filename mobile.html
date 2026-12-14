@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.470"; window.M_BUILD = BUILD;
+  var BUILD = "9.471"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -23296,7 +23296,7 @@ function hzDsEditSave(id) {
   if (!w.uid && s.uid) Object.assign(upd, hzDsHoldF());   // 12.962: made open → Post / Hold
   if (start !== s.start) upd.remindedFor = [];   // a new time → reminders go again
   var old = { start: s.start, end: s.end };   // 12.764: time taken off this day becomes open
-  hzDsSpanOvCheck(w, start, end, id).then(function(ov) { if (ov) throw { hzOv: ov }; return hzDsBlendSave(s, upd); }).then(function(msg) { return hzDsOpenGaps([old], [{ start: start, end: end }]).then(function() { return msg; }); }).then(function(msg) { hzDsDlgClose(); hzDsToast(msg || "Shift changed"); hzDsLoad(); }).catch(function(e) { hzDsMsg(e && e.hzOv ? e.hzOv : "Not saved: " + e.message, true); });
+  hzDsSpanOvCheck(w, start, end, id).then(function(ov) { if (ov) throw { hzOv: ov }; return hzDsBlendSave(s, upd); }).then(function(msg) { return hzDsOpenGaps([old], [{ start: start, end: end }], true)   /* 14.2 (Sam: "At 5:49 I tried to make 01's shift open from 0500 to 0600 … it created an open shift of 5:49 to 0600") */.then(function() { return msg; }); }).then(function(msg) { hzDsDlgClose(); hzDsToast(msg || "Shift changed"); hzDsLoad(); }).catch(function(e) { hzDsMsg(e && e.hzOv ? e.hzOv : "Not saved: " + e.message, true); });
 }
 // 12.962 (Sam: "Coordinators need to choose when an open shift is posted to MC Rockstars. When a coordinator's change opens a shift,
 // ask Post to Rockstars now or Hold, and add a Post open shifts button for the ones on hold"). A shift a coordinator opens is saved on hold
@@ -23434,14 +23434,14 @@ function hzDsGaps(s0, e0, covers) {   // parts of [s0, e0) not inside any cover
   covers.forEach(function(c) { var out = []; g.forEach(function(p) { if (c.end <= p[0] || c.start >= p[1]) { out.push(p); return; } if (c.start > p[0]) out.push([p[0], c.start]); if (c.end < p[1]) out.push([c.end, p[1]]); }); g = out; });
   return g.filter(function(p) { return p[1] - p[0] >= 60000; });
 }
-function hzDsOpenGaps(olds, newCovers) {   // olds: [{start, end, note}] removed → open shifts for what nobody covers
+function hzDsOpenGaps(olds, newCovers, keepPast) {   // 14.2: keepPast – a hand edit opens the time it removed from where it really starts (up to 30 days back), not from now   // olds: [{start, end, note}] removed → open shifts for what nobody covers
   if (!olds.length) return Promise.resolve(0);
   var lo = Math.min.apply(null, olds.map(function(x) { return x.start; })), hi = Math.max.apply(null, olds.map(function(x) { return x.end; }));
   return db.collection("dispShifts").where("start", ">=", lo - 86400000).get().then(function(sn) {
     var live = []; sn.forEach(function(d) { var x = Object.assign({ id: d.id }, d.data()); if (!x.cancelled && x.start <= hi && x.end >= lo) live.push(x); });
     var covers = live.concat(newCovers || []), b = db.batch(), n = 0, me = HZ_DS.me || {}, now = Date.now(), ob = "gap-" + now + "-" + Math.random().toString(36).slice(2, 7);   // 12.765: one WhatsApp per change
     var done = {};
-    olds.forEach(function(o) { hzDsGaps(Math.max(o.start, now), o.end, covers).forEach(function(p) {
+    olds.forEach(function(o) { hzDsGaps(Math.max(o.start, keepPast ? now - 30 * 86400000 : now), o.end, covers).forEach(function(p) {
       var nb = live.filter(function(x) { return !x.uid && !done[x.id] && (x.end === p[0] || x.start === p[1]) && Math.max(x.end, p[1]) - Math.min(x.start, p[0]) < HZ_DS_MAXRUN; })[0];
       if (nb) {   // touches an open shift already there → make that one longer instead of a second piece
         nb.start = Math.min(nb.start, p[0]); nb.end = Math.max(nb.end, p[1]); done[nb.id] = 1;

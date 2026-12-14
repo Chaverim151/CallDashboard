@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="14.1">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="14.2">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -3587,7 +3587,7 @@ document.addEventListener("error", function (e) {
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v14.1</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v14.2</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -23572,7 +23572,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "14.1";
+var DESKTOP_VERSION = "14.2";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -41490,7 +41490,7 @@ function hzDsEditSave(id) {
   if (!w.uid && s.uid) Object.assign(upd, hzDsHoldF());   // 12.962: made open → Post / Hold
   if (start !== s.start) upd.remindedFor = [];   // a new time → reminders go again
   var old = { start: s.start, end: s.end };   // 12.764: time taken off this day becomes open
-  hzDsSpanOvCheck(w, start, end, id).then(function(ov) { if (ov) throw { hzOv: ov }; return hzDsBlendSave(s, upd); }).then(function(msg) { return hzDsOpenGaps([old], [{ start: start, end: end }]).then(function() { return msg; }); }).then(function(msg) { hzDsDlgClose(); hzDsToast(msg || "Shift changed"); hzDsLoad(); }).catch(function(e) { hzDsMsg(e && e.hzOv ? e.hzOv : "Not saved: " + e.message, true); });
+  hzDsSpanOvCheck(w, start, end, id).then(function(ov) { if (ov) throw { hzOv: ov }; return hzDsBlendSave(s, upd); }).then(function(msg) { return hzDsOpenGaps([old], [{ start: start, end: end }], true)   /* 14.2 (Sam: "At 5:49 I tried to make 01's shift open from 0500 to 0600 … it created an open shift of 5:49 to 0600") */.then(function() { return msg; }); }).then(function(msg) { hzDsDlgClose(); hzDsToast(msg || "Shift changed"); hzDsLoad(); }).catch(function(e) { hzDsMsg(e && e.hzOv ? e.hzOv : "Not saved: " + e.message, true); });
 }
 // 12.962 (Sam: "Coordinators need to choose when an open shift is posted to MC Rockstars. When a coordinator's change opens a shift,
 // ask Post to Rockstars now or Hold, and add a Post open shifts button for the ones on hold"). A shift a coordinator opens is saved on hold
@@ -41628,14 +41628,14 @@ function hzDsGaps(s0, e0, covers) {   // parts of [s0, e0) not inside any cover
   covers.forEach(function(c) { var out = []; g.forEach(function(p) { if (c.end <= p[0] || c.start >= p[1]) { out.push(p); return; } if (c.start > p[0]) out.push([p[0], c.start]); if (c.end < p[1]) out.push([c.end, p[1]]); }); g = out; });
   return g.filter(function(p) { return p[1] - p[0] >= 60000; });
 }
-function hzDsOpenGaps(olds, newCovers) {   // olds: [{start, end, note}] removed → open shifts for what nobody covers
+function hzDsOpenGaps(olds, newCovers, keepPast) {   // 14.2: keepPast – a hand edit opens the time it removed from where it really starts (up to 30 days back), not from now   // olds: [{start, end, note}] removed → open shifts for what nobody covers
   if (!olds.length) return Promise.resolve(0);
   var lo = Math.min.apply(null, olds.map(function(x) { return x.start; })), hi = Math.max.apply(null, olds.map(function(x) { return x.end; }));
   return db.collection("dispShifts").where("start", ">=", lo - 86400000).get().then(function(sn) {
     var live = []; sn.forEach(function(d) { var x = Object.assign({ id: d.id }, d.data()); if (!x.cancelled && x.start <= hi && x.end >= lo) live.push(x); });
     var covers = live.concat(newCovers || []), b = db.batch(), n = 0, me = HZ_DS.me || {}, now = Date.now(), ob = "gap-" + now + "-" + Math.random().toString(36).slice(2, 7);   // 12.765: one WhatsApp per change
     var done = {};
-    olds.forEach(function(o) { hzDsGaps(Math.max(o.start, now), o.end, covers).forEach(function(p) {
+    olds.forEach(function(o) { hzDsGaps(Math.max(o.start, keepPast ? now - 30 * 86400000 : now), o.end, covers).forEach(function(p) {
       var nb = live.filter(function(x) { return !x.uid && !done[x.id] && (x.end === p[0] || x.start === p[1]) && Math.max(x.end, p[1]) - Math.min(x.start, p[0]) < HZ_DS_MAXRUN; })[0];
       if (nb) {   // touches an open shift already there → make that one longer instead of a second piece
         nb.start = Math.min(nb.start, p[0]); nb.end = Math.max(nb.end, p[1]); done[nb.id] = 1;
