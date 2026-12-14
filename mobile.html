@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.478"; window.M_BUILD = BUILD;
+  var BUILD = "9.479"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -22510,6 +22510,7 @@ function hzDsNat(a, b) { return String(a || "").localeCompare(String(b || ""), u
 
 // ── open / close (a full page, like 📚 Knowledge Base) ──
 function hzDsOpen() {
+  HZ_DS.showDone = false;   // 14.91: finished shifts hidden again each time the schedule opens
   HZ_DS.tidyDone = false;   // 12.782: the covered-open-shift tidy runs once per opening, not after every reload
   if (typeof hzTlCss === "function") hzTlCss();
   if (typeof hzKbCss === "function") hzKbCss();
@@ -22773,8 +22774,10 @@ function hzDsWeekHtml() {
   // 12.961 (voice note: "edit the active shift and split it… go back and view historical shifts… at least 30 days"): people who can edit
   // the schedule see whole weeks, finished shifts included (dimmed), up to 30 days back, and can open any of them. Everyone sees the day
   // the shift running now started on (an overnight shift that began yesterday used to vanish from the list at midnight).
-  var past = !!HZ_DS.coord, runDay = (HZ_DS.shifts || []).filter(function(s) { return s.start <= now && s.end > now; }).reduce(function(m, s) { var d = hzDsYmd(s.start); return d < m ? d : m; }, today);
+  var past = !!HZ_DS.coord && (HZ_DS.week < 0 || HZ_DS.showDone === true), runDay = (HZ_DS.shifts || []).filter(function(s) { return s.start <= now && s.end > now; }).reduce(function(m, s) { var d = hzDsYmd(s.start); return d < m ? d : m; }, today);
   var minDay = past ? hzDsAddDays(today, -30) : runDay;
+  // 14.91 (Sam: "We don't want the greyed out past shifts to show up"): this week and later show only shifts still to come (and the one running now);
+  // finished shifts only show when an editor pages back with ‹ Prev to look at an earlier week
   var first = ws < minDay ? minDay : ws;   // 12.644 (Sam: "make the past drop off"): days before today and finished shifts are not shown
   // 12.770 (Sam: "Next, Back and This week need to appear under the date"): the dates on their own line, the buttons in a row under them
   // 12.866 (Sam: "Dec 5th – Dec 5th is weird"): when only one day is left in the week it shows that day alone ("Sat Dec 5th")
@@ -22795,7 +22798,9 @@ function hzDsWeekHtml() {
   }
   // 12.755 (Sam, voice note: "previous and next at the bottom as well… I'd like to see a whole week on one page on the computer"):
   // the days sit in a grid — one column per day on a wide screen, the usual list on a phone — and the week buttons repeat underneath
-  return h + '<div class="hz-ds-wgrid" style="--n:' + Math.max(1, nCol) + '">' + days + '</div>' + '<div class="hz-ds-weeknav-b">' + nav + '</div>';
+  // 14.91: editors can still bring back this week's finished shifts (to fix one) with a small switch; off every time the page opens
+  var done = HZ_DS.coord && HZ_DS.week === 0 ? '<button type="button" class="hz-ds-donebtn" onclick="HZ_DS.showDone=!HZ_DS.showDone;hzDsDraw()">' + (HZ_DS.showDone ? 'Hide finished shifts' : 'Show finished shifts this week') + '</button>' : '';
+  return h + done + '<div class="hz-ds-wgrid" style="--n:' + Math.max(1, nCol) + '">' + days + '</div>' + '<div class="hz-ds-weeknav-b">' + nav + '</div>';
 }
 // 12.659 (Sam: "show it as one shift — blend it together as one shift" in the schedule): the same person's shifts that run straight
 // into each other are shown as ONE shift (first start → last end, under 24 h); a coordinator tapping it joins the pieces for real first
@@ -25313,5 +25318,6 @@ function hzNsTkBy(g) {   // 14.7 (Sam: "it should also be delivery method"): pre
 #hz-ds-testask button{border-radius:9px;padding:10px 14px;font-weight:700;font-size:.9rem;cursor:pointer}
 #hz-ds-testask .hz-dsta-no{background:#d4a017;color:#000;-webkit-text-fill-color:#000;border:2px solid #d4a017}
 #hz-ds-testask .hz-dsta-go{background:#000;color:#d4a017;-webkit-text-fill-color:#d4a017;border:2px solid #d4a017}</style>
+<style id="hz-ds-donebtn-look">/* 14.91 */ html body:not(#hzA):not(#hzB):not(#hzC) .hz-ds-donebtn{display:block;margin:0 auto 10px;background:none !important;border:0 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;font-size:.85rem;font-weight:600;text-decoration:underline;cursor:pointer;padding:4px 8px}</style>
 </body>
 </html>
