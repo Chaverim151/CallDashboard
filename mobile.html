@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.429"; window.M_BUILD = BUILD;
+  var BUILD = "9.430"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -22611,7 +22611,8 @@ function hzDsDraw() {
     + (HZ_DS.coord && typeof DESKTOP_VERSION !== "undefined" ? '<div class="hz-ds-addrow"><button class="hz-ds-addshift" onclick="hzDsShiftForm()">＋ Shift</button></div>' : '');   // 12.749 (Sam: "remove add shift button") — gone from the phone; adding shifts is on the computer   // 12.624 (Sam): reminder settings live in Admin ▸ Notification Settings ▸ 🗓️ Dispatch Schedule only
   var nowH = HZ_DS.now.length ? HZ_DS.now.map(function(s) {
     return '<div class="hz-ds-oncall"><div><div class="lbl">On call now</div><div class="who">' + hzDsWho(s) + '</div><div class="sub">until ' + hzDsUntil(s.runEnd || s.end) + '</div></div>'
-      + (s.phone || hzDsPhone(s.uid) ? '<a class="hz-ds-call" href="tel:' + hzDsEsc(s.phone || hzDsPhone(s.uid)) + '">📞 Call</a>' : '') + '</div>';
+      + '<div class="hz-ds-oncall-btns">' + (s.phone || hzDsPhone(s.uid) ? '<a class="hz-ds-call" href="tel:' + hzDsEsc(s.phone || hzDsPhone(s.uid)) + '">📞 Call</a>' : '')
+      + (HZ_DS.coord ? '<button class="hz-ds-call hz-ds-nowedit" onclick="hzDsNowEdit(\'' + s.id + '\')">✏️ Edit shift</button>' : '') + '</div></div>';   // 12.980 (Sam: "an easy way to change somebody's shift mid-shift")
   }).join("") : '<div class="hz-ds-oncall none"><div><div class="lbl">On call now</div><div class="who">No dispatcher on the schedule right now</div></div></div>';
   // 12.771 (Sam: "by the name of the dispatcher I want to see a ',' after the date — the full time on the line under, no partial on the line above")
   if (HZ_DS.next) nowH += '<div class="hz-ds-next">Next: <b>' + hzDsWho(HZ_DS.next) + '</b><span class="hz-ds-nexttime">' + hzDsDayLabel(hzDsYmd(HZ_DS.next.start)) + ', ' + hzDsHm(HZ_DS.next.start) + ' – ' + hzDsNextEnd(HZ_DS.next.runEnd || HZ_DS.next.end, HZ_DS.next.start) + '</span></div>';
@@ -22945,9 +22946,10 @@ function hzDsHmOk(v) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(v); }
 function hzDsDispOptions(sel, withOpen) {
   return (withOpen ? '<option value=""' + (!sel ? ' selected' : '') + '>— Open shift (no one yet) —</option>' : '<option value="">— choose a dispatcher —</option>')
     + '<option value="lakewood"' + (sel === "lakewood" ? ' selected' : '') + '>Lakewood</option>'   // 12.629 (Sam): Lakewood covers a shift — 12.792: just "Lakewood"
-    + HZ_DS.dispatchers.map(function(u) { return '<option value="' + u.uid + '"' + (sel === u.uid ? ' selected' : '') + '>' + hzDsEsc((u.unit ? u.unit + " " : "") + u.name) + '</option>'; }).join("");
+    + HZ_DS.dispatchers.map(function(u) { return '<option value="' + u.uid + '"' + (sel === u.uid ? ' selected' : '') + '>' + hzDsEsc((u.unit ? u.unit + " " : "") + u.name) + '</option>'; }).join("")
+    + (function() { var k = HZ_DS.keepWho; return k && sel === k.uid && !HZ_DS.dispatchers.some(function(u) { return u.uid === k.uid; }) ? '<option value="' + hzDsEsc(k.uid) + '" selected>' + hzDsEsc(((k.unit ? k.unit + " " : "") + (k.name || "")).trim() || "Current dispatcher") + '</option>' : ''; })();   // 12.980: the shift's own dispatcher is always in the list (it used to fall back to Open shift when they weren't on the dispatcher list, so saving a time change took them off)
 }
-function hzDsWhoFields(uid) { if (uid === "lakewood") return { uid: "lakewood", unit: "", name: "Lakewood" }; var u = HZ_DS.dispatchers.filter(function(x) { return x.uid === uid; })[0]; return u ? { uid: u.uid, unit: u.unit, name: u.name } : { uid: "", unit: "", name: "" }; }
+function hzDsWhoFields(uid) { if (uid === "lakewood") return { uid: "lakewood", unit: "", name: "Lakewood" }; var u = HZ_DS.dispatchers.filter(function(x) { return x.uid === uid; })[0]; if (!u && uid && HZ_DS.keepWho && HZ_DS.keepWho.uid === uid) u = HZ_DS.keepWho; return u ? { uid: u.uid, unit: u.unit || "", name: u.name || "" } : { uid: "", unit: "", name: "" }; }
 
 // ── coordinator: new shift (one-time or recurring) ──
 function hzDsShiftForm(kind) {
@@ -23159,6 +23161,7 @@ function hzDsFind(id) { return HZ_DS.shifts.concat(HZ_DS.open, HZ_DS.mine, HZ_DS
 function hzDsEdit(id, unlocked) {
   var s = hzDsFind(id); if (!s) return;
   if (!unlocked) { hzDsEditUnlock(id); return; }   // 12.804 (Sam): the question comes the moment a shift is tapped, before the form
+  HZ_DS.keepWho = s.uid ? { uid: s.uid, unit: s.unit || "", name: s.name || "" } : null;   // 12.980
   var d = hzDsYmd(s.start), rule = s.ruleId ? HZ_DS.rules[s.ruleId] : null;
   var h = '<div class="hz-ds-note">' + hzDsDayLabel(d) + ' – ' + hzDsRange(s) + '</div>' + (rule ? hzDsScopeSeg(true, rule.id, id) + '<div class="hz-ds-note hz-ds-rinfo">🔁 Recurring: ' + hzDsEsc((rule.unit || "OPEN") + " – " + (rule.days || []).map(function(d) { return HZ_DS_DOW[d]; }).join(", ") + " " + rule.startTime + " – " + rule.endTime) + (s.edited ? ' – ✏️ this day was changed by hand' : '') + ' <small style="opacity:.5">' + hzDsEsc(id.slice(-6)) + '</small></div>' : '')   // 12.765: so a mismatch between the day and its recurring shift is visible
     + '<label class="hz-kb-l">Dispatcher<select id="ds-e-who">' + hzDsDispOptions(s.uid, true) + '</select></label>'
@@ -24859,5 +24862,17 @@ function hzFuelDraw(r) {
   }, 500);
 })();
 </script>
+<script>
+/* 12.980 / 9.430 (Sam: "I want an easy way to change somebody's shift mid-shift … like any other shift … a quick button to edit this shift"):
+   coordinators / admins get ✏️ Edit shift right on the "On call now" card. It opens the usual Edit shift form for the shift running now
+   (end time, start, dispatcher, note, "Someone covers part of this shift"). When the running shift is made of back-to-back pieces they
+   are joined first, the same as tapping it in the week view. */
+function hzDsNowEdit(id) {
+  var s = (HZ_DS.now || []).filter(function (x) { return x.id === id; })[0] || hzDsFind(id); if (!s) return;
+  if (s.runEnd && s.runEnd > s.end && typeof hzDsRunTap === "function") { hzDsRunTap(id); return; }
+  hzDsEdit(id);
+}
+</script>
+<style id="hz-ds-nowedit-look">.hz-ds-oncall-btns{display:flex;flex-direction:column;gap:6px;align-items:stretch}.hz-ds-oncall-btns:empty{display:none}html body button.hz-ds-call.hz-ds-nowedit{font:inherit;font-weight:700;cursor:pointer;white-space:nowrap;border:0;background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000 !important}</style>
 </body>
 </html>
