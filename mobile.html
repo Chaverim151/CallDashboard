@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.458"; window.M_BUILD = BUILD;
+  var BUILD = "9.460"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -8281,7 +8281,7 @@ function mSubmitTicket() {
                  browser: (document.getElementById("m-tk-browser")||{}).value || dd.browser, appVersion: (document.getElementById("m-tk-app-version")||{}).value || "",
                  page: (document.getElementById("m-tk-page")||{}).value || "", screen: dd.screen, installed: dd.installed, userAgent: dd.userAgent };
     }
-    return mNextTicketNumber().then(function(num) { return db.collection("tickets").add({ number: num || null, title: title, details: details, category: isIT ? "it" : mTkType === "feature" ? "feature" : rs ? "restock" : "general", itInfo: itInfo, restockItems: rs ? rs.items : null, restockList: rs ? rs.list : null, notifyOnly: isIT ? M_IT_TICKET_UNITS.slice() : null, unit: unit, priority: priority, status: "open", submittedBy: submittedBy, submittedByUid: mCurrentUser.uid, acceptToken: acceptToken, createdAt: new Date().toISOString() }).then(function(ref) {
+    return mNextTicketNumber().then(function(num) { return db.collection("tickets").add({ number: num || null, title: title, details: details, category: isIT ? "it" : mTkType === "feature" ? "feature" : rs ? "restock" : "general", itInfo: null /* 13.9 (Sam): "remove the device info that is auto-generated" */, restockItems: rs ? rs.items : null, restockList: rs ? rs.list : null, notifyOnly: isIT ? M_IT_TICKET_UNITS.slice() : null, unit: unit, priority: priority, status: "open", submittedBy: submittedBy, submittedByUid: mCurrentUser.uid, acceptToken: acceptToken, createdAt: new Date().toISOString() }).then(function(ref) {
       // notifications (push + SMS fallback) are sent server-side by the onTicketCreated Cloud Function
       if (mPendingTicketFiles.length) {
         mToast("Uploading photos…");
@@ -8384,7 +8384,7 @@ function mRenderTicketDetail(id, t) {
         ((isAdmin || isServiceUnit) && t.category !== "erv"
           ? '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span style="color:var(--gray);font-size:0.85rem">Priority:</span><select id="m-tk-pri-sel" class="m-disp-input" style="width:auto;padding:6px 10px;font-size:0.75rem;margin:0" onchange="mTkDirty()">' + ["low", "medium", "high", "urgent"].map(function(p){ return '<option value="' + p + '"' + ((t.priority||"medium") === p ? " selected" : "") + '>' + p.charAt(0).toUpperCase() + p.slice(1) + '</option>'; }).join("") + '</select></div>'
           : '<div style="font-size:0.85rem;color:var(--white);margin-bottom:4px"><span style="color:var(--gray)">Priority:</span> ' + (t.priority||"—") + '</div>') +
-        (t.itInfo ? '<div style="font-size:0.8rem;color:var(--white);margin:6px 0 8px;padding:8px 10px;background:rgba(122,184,245,0.07);border:1px solid rgba(122,184,245,0.3);border-radius:7px;line-height:1.6">' +
+        (false && t.itInfo ? '<div style="font-size:0.8rem;color:var(--white);margin:6px 0 8px;padding:8px 10px;background:rgba(122,184,245,0.07);border:1px solid rgba(122,184,245,0.3);border-radius:7px;line-height:1.6">' +
             '<div><span style="color:var(--gray)">Device:</span> ' + mEscHtml((t.itInfo.os||"") + (t.itInfo.osVersion ? " " + t.itInfo.osVersion : "")) + '</div>' +
             (t.itInfo.browser ? '<div><span style="color:var(--gray)">Browser / App:</span> ' + mEscHtml(t.itInfo.browser) + '</div>' : '') +
             (t.itInfo.appVersion ? '<div><span style="color:var(--gray)">App version:</span> ' + mEscHtml(t.itInfo.appVersion) + '</div>' : '') +
@@ -8395,9 +8395,6 @@ function mRenderTicketDetail(id, t) {
         '<div style="font-size:0.85rem;color:var(--white);margin-bottom:4px"><span style="color:var(--gray)">Unit:</span> ' + (t.unit||"—") + '</div>' +
         '<div style="font-size:0.85rem;color:var(--white);margin-bottom:4px"><span style="color:var(--gray)">Submitted:</span> ' + date + '</div>' +
         '<div style="font-size:0.85rem;color:var(--white);margin-bottom:8px"><span style="color:var(--gray)">By:</span> ' + mEscHtml(t.submittedBy||"—") + '</div>' +
-        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span style="color:var(--gray);font-size:0.85rem">Status:</span>' + statusControl + '</div>' +
-        (isAdmin || ((isServiceUnit) && t.category !== "erv") ? '<button id="m-tk-save" class="hz-tk-save" onclick="mTkSave(\'' + id + '\')" disabled>💾 Save</button><div id="m-tk-saved" class="hz-tk-saved"></div>' : '') +
-        '<div style="border-top:1px solid var(--card-border);padding-top:10px">' + assignmentHtml + '</div>' +
       '</div>' +
       '<div class="hz-tk-box">' +   // 12.999 (Sam: "looks cluttered when pics are attached – description in its own box, attachments in their own area")
       '<div style="font-size:0.62rem;letter-spacing:0.1em;text-transform:uppercase;color:var(--gold);font-family:\'Oswald\',sans-serif;margin-bottom:8px">Details</div>' +
@@ -8419,7 +8416,11 @@ function mRenderTicketDetail(id, t) {
       '<div class="hz-tk-actrow" style="display:flex;gap:10px;align-items:stretch;margin-bottom:16px">' +
       (isAdmin ? '<button onclick="mDeleteTicket(\'' + id + '\')" style="flex:1;min-width:0;background:rgba(224,85,85,0.1);border:1px solid rgba(255,144,144,0.4);border-radius:8px;color:#ff9090;font-family:\'Oswald\',sans-serif;font-weight:700;font-size:1.05rem;padding:16px 8px;cursor:pointer">🗑 Delete</button>' : "") +
       '<button onclick="mAddComment(\'' + id + '\')" style="flex:1;min-width:0;background:rgba(var(--gold-rgb),0.15);border:1px solid rgba(var(--gold-rgb),0.4);border-radius:8px;color:var(--gold);font-family:\'Oswald\',sans-serif;font-weight:700;font-size:1.05rem;padding:16px 8px;cursor:pointer">Post Comment</button>' +
-      '</div>' + (resolveHtml ? '<div class="hz-tk-resolve-b">' + resolveHtml + '</div>' : '');   // 12.999 (Sam: "Mark Completed should be moved to the bottom")
+      '</div>' + '<div class="hz-tk-box hz-tk-manage"><div class="hz-tk-manage-h">Status and assignment</div>' +
+        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span style="color:var(--gray);font-size:0.85rem">Status:</span>' + statusControl + '</div>' +
+        (isAdmin || ((isServiceUnit) && t.category !== "erv") ? '<button id="m-tk-save" class="hz-tk-save" onclick="mTkSave(\'' + id + '\')" disabled>💾 Save</button><div id="m-tk-saved" class="hz-tk-saved"></div>' : '') +
+        '<div style="border-top:1px solid rgba(212,160,23,.35);padding-top:10px;margin-top:6px">' + assignmentHtml + '</div>' +
+      '</div>';   // 13.91 (Sam: "replace the Mark Complete button – move the ticket Status and Assigned area down to the bottom")
     mGoTo("service-detail");
     mReplyTarget = null;
     mAttachMentions("m-tk-new-comment", "m-tk-mention-box");
@@ -25119,5 +25120,6 @@ function hzNsSave() {
 </script>
 <style id="hz-ns-look">#hz-ds-dlg .hz-ns-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0}html body:not(#hzA):not(#hzB):not(#hzC) #hz-ds-dlg .hz-ns-l{margin:14px 0 6px;font-weight:700;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC) #hz-ds-dlg .hz-ns-row span{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}#hz-ds-dlg .hz-ns-chips{display:flex;flex-wrap:wrap;gap:8px}#hz-ds-dlg .hz-ns-seg{display:inline-flex;margin:4px 0}#hz-ds-dlg .hz-ns select{background:#000;color:#d4a017;border:1.5px solid #d4a017;border-radius:8px;padding:6px 8px}</style>
 <style id="hz-it-hide">/* 13.8 (Sam: "remove it completely") – the IT / App Issue device box is never shown; its fields are still filled in by themselves and sent with the request */ #m-tk-it-fields,#tk-it-fields{display:none !important}</style>
+<style id="hz-tk-manage-look">/* 13.91 */ html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .hz-tk-manage-h{font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;color:#d4a017;font-family:'Oswald',sans-serif;font-weight:700;margin:0 0 10px}.hz-tk-manage{margin-top:16px !important}</style>
 </body>
 </html>
