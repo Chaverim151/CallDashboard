@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.445"; window.M_BUILD = BUILD;
+  var BUILD = "9.446"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -24325,7 +24325,7 @@ function hzMrepXlsx(rows, meta) {
     try { var _hd = document.querySelector(".page.active .m-topbar, .page.active .hz-page-hdr, .page.active header, .m-topbar, .header"); var _hb = _hd ? Math.max(0, Math.round(_hd.getBoundingClientRect().bottom)) : 0; m.style.setProperty("--hz-nb-top", (_hb > 0 && _hb < window.innerHeight * 0.4 ? _hb : 0) + "px"); } catch (e) {}   // 12.967: below the page header
     var newest = Math.max.apply(null, list.map(function (n) { return +n.at || 0; }));
     m.innerHTML = '<div role="dialog" aria-modal="true" class="hz-nb-box">' +
-      '<div class="hz-nb-h">🔔 ' + (list.length === 1 ? 'Notification' : list.length + ' notifications') + '</div><div class="hz-nb-list">' +
+      '<div class="hz-nb-h">' + (list.length === 1 ? 'Notification' : list.length + ' notifications') + '</div><div class="hz-nb-list">' +
       list.map(function (n) { var d = new Date(+n.at || Date.now());
         return '<div class="hz-nb-it"><div class="hz-nb-t">' + esc(n.title) + '</div>' +
           '<div class="hz-nb-b">' + esc(n.body) + '</div>' +
@@ -24763,11 +24763,12 @@ function hzFuelDraw(r) {
     var anc = anchor && anchor.offsetParent !== null ? anchor : slotOn;
     if (anc) { var r = (anc.closest(".topbar, .m-topbar") || anc).getBoundingClientRect();   /* below the whole top bar */ p.classList.add("hz-bell-top"); p.style.top = Math.round(r.bottom + 8) + "px"; p.style.bottom = "auto"; p.style.maxHeight = "calc(100vh - " + Math.round(r.bottom + 24) + "px)"; }
     else { p.classList.remove("hz-bell-top"); p.style.top = ""; p.style.bottom = ""; p.style.maxHeight = ""; }
-    p.innerHTML = '<div class="hz-bell-h"><span>🔔 ' + (!n ? "Notifications" : n === 1 ? "1 notification" : n + " notifications") + '</span><span>' + (n ? '<button type="button" class="hz-bell-clr">✕ Clear all</button>' : '') + '<button type="button" class="hz-bell-x" aria-label="Close">Close</button></span></div>'
+    var noEm = function (t) { return String(t == null ? "" : t).replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]/gu, "").replace(/\s{2,}/g, " ").trim(); };   /* 12.996 (Sam: "remove emoji") */
+    p.innerHTML = '<div class="hz-bell-h"><span>' + (!n ? "Notifications" : n === 1 ? "1 notification" : n + " notifications") + '</span><span>' + (n ? '<button type="button" class="hz-bell-clr">✕ Clear all</button>' : '') + '<button type="button" class="hz-bell-x" aria-label="Close">Close</button></span></div>'
       + (!n ? '<div class="hz-bell-empty">No new notifications</div>' : '')
-      + items.map(function (it, i) { return '<div class="hz-bell-it" data-i="' + i + '"><div class="hz-bell-in" role="button" tabindex="0" title="Open" onclick="hzBellGo(' + i + ')"><div class="hz-bell-t">' + esc(it.title) + '</div><div class="hz-bell-b">' + esc(it.body) + '</div><div class="hz-bell-w">' + when(it.at) + '</div></div><button type="button" class="hz-bell-del" aria-label="Dismiss" title="Dismiss">✕</button></div>'; }).join("");
+      + items.map(function (it, i) { return '<div class="hz-bell-it" data-i="' + i + '"><div class="hz-bell-in" role="button" tabindex="0" title="Open" onclick="hzBellGo(' + i + ')"><div class="hz-bell-t">' + esc(noEm(it.title)) + '</div><div class="hz-bell-b">' + esc(noEm(it.body)) + '</div><div class="hz-bell-w">' + when(it.at) + '</div></div><button type="button" class="hz-bell-del" aria-label="Dismiss" title="Dismiss">✕</button></div>'; }).join("");
     p.querySelector(".hz-bell-x").onclick = function () { open = false; draw(); };
-    if (p.querySelector(".hz-bell-clr")) p.querySelector(".hz-bell-clr").onclick = function () { items.slice().forEach(dismissItem); try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (e) {} build(); };
+    if (p.querySelector(".hz-bell-clr")) p.querySelector(".hz-bell-clr").onclick = function () { items.slice().forEach(dismissItem); try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (e) {} build(); open = false; draw(); };   /* 12.996 (Sam): Clear all closes the box */
     Array.prototype.forEach.call(p.querySelectorAll(".hz-bell-it"), function (row) {
       var it = items[+row.getAttribute("data-i")];
       row.querySelector(".hz-bell-del").onclick = function () { slideAway(row, 1, it); };   /* 12.969: ✕ only – no swipe */
@@ -24776,7 +24777,7 @@ function hzFuelDraw(r) {
   function dismissItem(it) { if (it.upd) { try { localStorage.setItem("hzUpdGone", it.upd); } catch (e) {} return; } if (it.os) { try { it.os.close(); } catch (e) {} osList = osList.filter(function (x) { return x !== it.os; }); } else addGone(it.k); }
   function slideAway(row, dir, it) {
     row.style.transition = "transform .18s ease, opacity .18s ease"; row.style.transform = "translateX(" + (dir * 110) + "%)"; row.style.opacity = "0";
-    setTimeout(function () { dismissItem(it); build(); }, 190);
+    setTimeout(function () { dismissItem(it); build(); if (!items.length) { open = false; draw(); } }, 190);   /* 12.996: the last one dismissed closes the box */
   }
   function swipe(row, it) {
     var x0 = null, y0 = 0, dx = 0, id = null, horiz = null;
@@ -25016,5 +25017,6 @@ function hzTkMineSet(on) {
 })();
 </script>
 <style id="hz-tk-btns-gold">/* 12.995 (Sam): Mark Completed = gold fill, black text; Post Comment = black fill, gold border and text */html[data-theme] body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) button[onclick^="mResolveTicket("],html[data-theme] body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) button[onclick*="'resolved')"]{background:#d4a017 !important;border:2px solid #d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000 !important;box-shadow:none !important}html[data-theme] body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) button[onclick^="mAddComment("],html[data-theme] body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) button[onclick^="addComment("]{background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;box-shadow:none !important}</style>
+<style id="hz-bell-red">/* 12.996 (Sam: "stand out a bit more – border in red, not pink") */ html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #hz-bell-panel{border:2px solid #e60000 !important;box-shadow:0 10px 30px rgba(0,0,0,.55),0 0 0 1px #e60000 !important}</style>
 </body>
 </html>
