@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.476"; window.M_BUILD = BUILD;
+  var BUILD = "9.478"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -25264,5 +25264,54 @@ function hzNsTkBy(g) {   // 14.7 (Sam: "it should also be delivery method"): pre
 })();
 </script>
 <style id="hz-ns-tk-look">#hz-ds-dlg .hz-ns-tkbox{border-bottom:1px solid rgba(212,160,23,.25);padding-bottom:10px;margin-bottom:4px}#hz-ds-dlg .hz-ns-tk{margin-bottom:6px}#hz-ds-dlg .hz-ns-tkchips{gap:6px}#hz-ds-dlg .hz-ns-tkchips .set-nchip{flex:1 1 0;min-width:0;padding:6px 4px;font-size:.8rem}#hz-ds-dlg .hz-ns-tk span b{display:block;font-weight:700}html body:not(#hzA):not(#hzB):not(#hzC) #hz-ds-dlg .hz-ns-tk span small{display:block;font-size:.78rem;opacity:.85;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;font-weight:400}#hz-ds-dlg .hz-ns-tk .hz-ns-seg{flex:0 0 auto}</style>
+<script>
+/* 14.8 / 9.477 + 14.9 (Sam: "When a dispatcher is trying to change a shift, and they are in test mode, … advised that no notifications will be sent" –
+   "It should be a pop-up before submission"): in Test Mode every Dispatch Schedule send / save first shows a pop-up:
+   nothing goes to anyone else (the other dispatcher, coordinators, Rockstars) – only to you. Go back, or Continue anyway. */
+(function () {
+  function inTest() { try { return MSysTestingMode === true; } catch (e) { return false; } }
+  function topY() {
+    var d = document.getElementById("hz-ds-dlg"); if (d && d.style.top) return parseInt(d.style.top, 10) || 0;
+    var hb = 0; document.querySelectorAll(".m-subpage-header, .page-header, .sub-header, header").forEach(function (h) { if (h.offsetParent !== null) { var r = h.getBoundingClientRect(); if (r.bottom > hb && r.top < 200) hb = r.bottom; } });
+    return Math.round(hb);
+  }
+  window.hzDsTestAsk = function (go) {
+    var old = document.getElementById("hz-ds-testask"); if (old) old.remove();
+    var unit = ""; try { unit = (typeof mCurrentUserUnit !== "undefined" && mCurrentUserUnit) || (typeof currentUserUnit !== "undefined" && currentUserUnit) || ""; } catch (e) {}
+    var o = document.createElement("div"); o.id = "hz-ds-testask"; o.style.top = topY() + "px";
+    o.innerHTML = '<div class="hz-dsta-box" role="alertdialog" aria-label="Test Mode is on"><div class="hz-dsta-h">Test Mode is on</div>'
+      + '<p>No notifications will be sent. The other dispatcher, the coordinators and anyone else this would normally tell will not be told'
+      + ' – anything this sends goes only to you' + (unit ? ' (' + unit + ')' : '') + '.</p>'
+      + '<p>For a real change, turn Test Mode off first.</p>'
+      + '<div class="hz-dsta-bar"><button type="button" class="hz-dsta-no">Go back</button><button type="button" class="hz-dsta-off">Turn off Testing Mode and send</button><button type="button" class="hz-dsta-go">Continue in Testing Mode</button></div></div>';
+    o.querySelector(".hz-dsta-no").onclick = function () { o.remove(); };
+    o.querySelector(".hz-dsta-go").onclick = function () { o.remove(); go(); };
+    // 14.9 (Sam: "Allow me to turn off test mode. Do it similar to if I was about to dispatch a call in test mode."): same switch as the New Call
+    // warning; waits until Test Mode is really off (the server checks the saved setting) and then sends for real.
+    o.querySelector(".hz-dsta-off").onclick = function () {
+      var b = this; b.disabled = true; b.textContent = "Turning off…";
+      try { if (typeof deskSyncMobileGlobals === "function") deskSyncMobileGlobals(); mToggleTestMode(); } catch (e) { b.disabled = false; b.textContent = "Turn off Testing Mode and send"; return; }
+      var n = 0, t = setInterval(function () {
+        n++; if (!inTest()) { clearInterval(t); o.remove(); go(); return; }
+        if (n > 40) { clearInterval(t); b.disabled = false; b.textContent = "Turn off Testing Mode and send"; try { (typeof mToast === "function" ? mToast : showToast)("Couldn't turn Test Mode off – try again", true); } catch (e) {} }
+      }, 250);
+    };
+    document.body.appendChild(o);
+  };
+  ["hzDsTradeSend", "hzDsReqSend", "hzDsCoverAnswer", "hzDsDecide", "hzDsShiftSave", "hzDsEditSave", "hzDsCoverPartSave", "hzDsPostOpen", "hzDsRuleSave"].forEach(function (n) {
+    var f = window[n]; if (typeof f !== "function" || f.hzTestWrapped) return;
+    var w = function () { var self = this, a = arguments; if (!inTest()) return f.apply(self, a); hzDsTestAsk(function () { f.apply(self, a); }); };
+    w.hzTestWrapped = true; window[n] = w;
+  });
+})();
+</script>
+<style id="hz-ds-testask-look">#hz-ds-testask{position:fixed;left:0;right:0;bottom:0;z-index:100050;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+#hz-ds-testask .hz-dsta-box{background:#000;border:2px solid #e60000;border-radius:14px;padding:18px;max-width:420px;width:100%;box-sizing:border-box;color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:.95rem;line-height:1.4}
+#hz-ds-testask .hz-dsta-h{font-family:'Oswald',sans-serif;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#ff3b30;-webkit-text-fill-color:#ff3b30;font-size:1.05rem;margin-bottom:8px}
+#hz-ds-testask p{margin:0 0 10px}
+#hz-ds-testask .hz-dsta-bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:6px}#hz-ds-testask .hz-dsta-bar button{flex:1 1 auto}#hz-ds-testask .hz-dsta-off{background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000 !important;border:2px solid #d4a017 !important}#hz-ds-testask .hz-dsta-no{background:#000 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}
+#hz-ds-testask button{border-radius:9px;padding:10px 14px;font-weight:700;font-size:.9rem;cursor:pointer}
+#hz-ds-testask .hz-dsta-no{background:#d4a017;color:#000;-webkit-text-fill-color:#000;border:2px solid #d4a017}
+#hz-ds-testask .hz-dsta-go{background:#000;color:#d4a017;-webkit-text-fill-color:#d4a017;border:2px solid #d4a017}</style>
 </body>
 </html>
