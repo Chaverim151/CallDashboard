@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.426"; window.M_BUILD = BUILD;
+  var BUILD = "9.427"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -65,6 +65,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
           try { sessionStorage.setItem("hzReloadTo_" + m[1], String(Date.now())); } catch (e) {}
           var p = new URLSearchParams(location.search);
           p.set("v", m[1]); p.set("t", String(Date.now()));
+          try { if (window.hzResumeSave) hzResumeSave(); } catch (e) {}
           location.replace(location.pathname + "?" + p.toString() + location.hash);
         }
       }).catch(function () {});
@@ -14868,7 +14869,7 @@ function mCloseAllSheets() {
   // "App update ready" line, and tapping it (or the push the server now sends) updates at once
   window.hzUpdApply = function () {
     var v = shown || window.hzUpdPending || ""; var p = new URLSearchParams(location.search); if (v) p.set("v", v); p.set("t", String(Date.now()));
-    location.replace(location.pathname + "?" + p.toString() + location.hash.replace(/[#&]hzupdate/, ""));
+    (window.hzResumeSave && hzResumeSave()), location.replace(location.pathname + "?" + p.toString() + location.hash.replace(/[#&]hzupdate/, ""));
   };
   function show(v) {
     if (shown === v) return; shown = v; window.hzUpdPending = v; try { if (window.hzBellRefresh) setTimeout(window.hzBellRefresh, 200); } catch (e) {}
@@ -14880,7 +14881,7 @@ function mCloseAllSheets() {
       b.onclick = function () {
         b.textContent = "Updating…";
         var p = new URLSearchParams(location.search); p.set("v", shown); p.set("t", String(Date.now()));
-        location.replace(location.pathname + "?" + p.toString() + location.hash);
+        (window.hzResumeSave && hzResumeSave()), location.replace(location.pathname + "?" + p.toString() + location.hash);
       };
       var host = isPhone ? document.getElementById("m-app") : document.body;
       if (host) host.insertBefore(b, host.firstChild);
@@ -14900,7 +14901,7 @@ function mCloseAllSheets() {
         if (!document.hidden) return;
         if (document.querySelector("#hz-ds-dlg, .m-disp-sheet.open, .m-modal-overlay.open, .m-sheet.open")) return;
         var p = new URLSearchParams(location.search); p.set("v", shown); p.set("t", String(Date.now()));
-        location.replace(location.pathname + "?" + p.toString() + location.hash);
+        (window.hzResumeSave && hzResumeSave()), location.replace(location.pathname + "?" + p.toString() + location.hash);
       }, 60000);
     });
   }
@@ -14941,7 +14942,7 @@ function mCloseAllSheets() {
   // into it at once; if not, it says you're on the latest. Two ways in case one is cached: the file itself and the shared version record.
   window.hzManualUpdate = function () {
     var say = function (m, bad) { if (typeof mToast === "function") mToast(m, bad); else if (typeof showToast === "function") showToast(m, bad); };
-    var go = function (v) { say("Updating to v" + v + "…"); var p = new URLSearchParams(location.search); p.set("v", v); p.set("t", String(Date.now())); location.replace(location.pathname + "?" + p.toString() + location.hash); };
+    var go = function (v) { say("Updating to v" + v + "…"); var p = new URLSearchParams(location.search); p.set("v", v); p.set("t", String(Date.now())); (window.hzResumeSave && hzResumeSave()), location.replace(location.pathname + "?" + p.toString() + location.hash); };
     say("Checking for a newer version…");
     var spin = function (on) { document.querySelectorAll(".hz-upd-ic").forEach(function (x) { x.classList.toggle("spin", on); }); };   // 12.952: the 🔄 turns while it checks
     spin(true);
@@ -24812,6 +24813,50 @@ function hzFuelDraw(r) {
     try { if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", function () { setTimeout(refreshOs, 500); }); } catch (e) {}
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+})();
+</script>
+<script>
+/* 12.977 / 9.427 (Sam: "when I launch a new update, it should take me back to the page I was on before I updated"): just before an
+   update reloads the app (blue bar, 🔔 "App update ready", My Settings ▸ New version, the background update), the screen you're on
+   is remembered for this tab – the page (and the Dispatch Console view), an open call, an open Dispatch Schedule / Equipment Check /
+   Availability / Knowledge Base / Education, and how far down you were. After the reload, once you're signed in, it opens it again. */
+(function () {
+  var KEY = "hzResume", isPhone = /mobile\.html/.test(location.pathname);
+  function activeId() { var a = document.querySelector(".page.active"); return a ? a.id : ""; }
+  function scroller() { var a = document.querySelector(".page.active"); var s = a && (a.querySelector(".m-scroll, .inner-scroll") || a); return s; }
+  window.hzResumeSave = function () {
+    try {
+      var r = { at: Date.now(), page: activeId(), call: "", pops: [], y: 0 };
+      if (isPhone && typeof mNav !== "undefined" && mNav.stack && mNav.stack.length) r.key = mNav.stack[mNav.stack.length - 1];
+      if (/dispatch-detail/.test(r.page) && typeof mDispSelectedCallId !== "undefined" && mDispSelectedCallId) r.call = mDispSelectedCallId;
+      ["hz-ds-pop", "hz-eq-pop", "hz-av-pop", "hz-kb-pop"].forEach(function (id) { if (document.getElementById(id)) r.pops.push(id); });
+      var sc = scroller(); r.y = Math.max(window.scrollY || 0, sc ? sc.scrollTop || 0 : 0);
+      sessionStorage.setItem(KEY, JSON.stringify(r));
+    } catch (e) {}
+  };
+  function restore(r) {
+    try {
+      if (r.call && typeof mOpenDispatchCall === "function") mOpenDispatchCall(r.call);
+      else if (isPhone && r.key && r.key !== "home" && typeof mNavShow === "function") mNavShow(r.key);
+      else if (!isPhone && r.page && r.page !== "pg-home") {
+        var sec = r.page.replace(/^pg-/, "");
+        if (/^m-pg-/.test(r.page) && typeof mGoTo === "function") mGoTo(r.page.replace(/^m-pg-/, ""));
+        else if (typeof goTo === "function") goTo(sec);
+      }
+      var open = { "hz-ds-pop": "hzDsOpen", "hz-eq-pop": "hzEqOpen", "hz-av-pop": "hzAvOpen", "hz-kb-pop": "hzKbOpen" };
+      (r.pops || []).forEach(function (id) { var f = window[open[id]]; if (typeof f === "function") setTimeout(function () { try { f(); } catch (e) {} }, 500); });
+      if (r.y) setTimeout(function () { try { var sc = scroller(); if (sc && sc.scrollHeight > sc.clientHeight) sc.scrollTop = r.y; else window.scrollTo(0, r.y); } catch (e) {} }, 1200);
+    } catch (e) { console.warn("hzResume", e); }
+  }
+  var r = null; try { r = JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch (e) {}
+  if (!r || Date.now() - (r.at || 0) > 10 * 60000) { try { sessionStorage.removeItem(KEY); } catch (e) {} return; }
+  var tries = 0, t = setInterval(function () {
+    tries++;
+    var signedIn = false; try { signedIn = !!((typeof mCurrentUser !== "undefined" && mCurrentUser) || (typeof currentUser !== "undefined" && currentUser)); } catch (e) {}
+    var home = /(^|-)home$/.test(activeId());
+    if (signedIn && home) { clearInterval(t); try { sessionStorage.removeItem(KEY); } catch (e) {} setTimeout(function () { restore(r); }, 600); }
+    else if (tries > 60) { clearInterval(t); try { sessionStorage.removeItem(KEY); } catch (e) {} }
+  }, 500);
 })();
 </script>
 </body>
