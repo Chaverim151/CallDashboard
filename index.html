@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="12.984">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="12.985">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -3582,7 +3582,7 @@ document.addEventListener("error", function (e) {
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.984</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v12.985</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -23569,7 +23569,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "12.984";
+var DESKTOP_VERSION = "12.985";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -43038,6 +43038,7 @@ function hzFuelDraw(r) {
       var r = { at: Date.now(), page: activeId(), call: "", pops: [], y: 0 };
       if (isPhone && typeof mNav !== "undefined" && mNav.stack && mNav.stack.length) r.key = mNav.stack[mNav.stack.length - 1];
       if (/dispatch-detail/.test(r.page) && typeof mDispSelectedCallId !== "undefined" && mDispSelectedCallId) r.call = mDispSelectedCallId;
+      if (/service-detail/.test(r.page) && window.hzTkOpenId) r.tk = window.hzTkOpenId;   // 12.985: the open service ticket
       ["hz-ds-pop", "hz-eq-pop", "hz-av-pop", "hz-kb-pop"].forEach(function (id) { if (document.getElementById(id)) r.pops.push(id); });
       var sc = scroller(); r.y = Math.max(window.scrollY || 0, sc ? sc.scrollTop || 0 : 0);
       sessionStorage.setItem(KEY, JSON.stringify(r));
@@ -43045,6 +43046,8 @@ function hzFuelDraw(r) {
   };
   function restore(r) {
     try {
+      if (r.tk) { hzResumeTicket(r.tk); return; }   // 12.985 (Sam: "when I update while I'm looking at a ticket it returns me to a blank page with a service ticket header")
+      if (!r.tk && /service-detail/.test(r.page)) { r.page = isPhone ? "m-pg-service" : "pg-service"; r.key = "service"; }   // never the empty ticket page
       if (r.call && typeof mOpenDispatchCall === "function") mOpenDispatchCall(r.call);
       else if (isPhone && r.key && r.key !== "home" && typeof mNavShow === "function") mNavShow(r.key);
       else if (!isPhone && r.page && r.page !== "pg-home") {
@@ -43056,6 +43059,17 @@ function hzFuelDraw(r) {
       (r.pops || []).forEach(function (id) { var f = window[open[id]]; if (typeof f === "function") setTimeout(function () { try { f(); } catch (e) {} }, 500); });
       if (r.y) setTimeout(function () { try { var sc = scroller(); if (sc && sc.scrollHeight > sc.clientHeight) sc.scrollTop = r.y; else window.scrollTo(0, r.y); } catch (e) {} }, 1200);
     } catch (e) { console.warn("hzResume", e); }
+  }
+  /* 12.985: remember which ticket is open (both apps draw it with one function) and reopen it the normal way after an update */
+  ["mRenderTicketDetail", "renderTicketDetail"].forEach(function (n) { var o = window[n]; if (typeof o !== "function") return; window[n] = function (id) { window.hzTkOpenId = id; return o.apply(this, arguments); }; });
+  function hzResumeTicket(id) {
+    if (isPhone && typeof mOpenTicketDeepLink === "function") { mOpenTicketDeepLink(id); return; }
+    if (typeof goTo === "function") goTo("service");
+    var n = 0, t = setInterval(function () {
+      n++; var list = null; try { list = typeof allTickets !== "undefined" ? allTickets : null; } catch (e) {}
+      if (list && list.some(function (x) { return x.id === id; })) { clearInterval(t); openTicket(id); return; }
+      if (n >= 30) { clearInterval(t); try { db.collection("tickets").doc(id).get().then(function (d) { if (!d.exists) return; list = typeof allTickets !== "undefined" ? allTickets : null; if (list && !list.some(function (x) { return x.id === id; })) list.push(Object.assign({ id: id }, d.data())); openTicket(id); }); } catch (e) {} }
+    }, 500);
   }
   var r = null; try { r = JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch (e) {}
   if (!r || Date.now() - (r.at || 0) > 10 * 60000) { try { sessionStorage.removeItem(KEY); } catch (e) {} return; }

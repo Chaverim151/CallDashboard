@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.434"; window.M_BUILD = BUILD;
+  var BUILD = "9.435"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -24837,6 +24837,7 @@ function hzFuelDraw(r) {
       var r = { at: Date.now(), page: activeId(), call: "", pops: [], y: 0 };
       if (isPhone && typeof mNav !== "undefined" && mNav.stack && mNav.stack.length) r.key = mNav.stack[mNav.stack.length - 1];
       if (/dispatch-detail/.test(r.page) && typeof mDispSelectedCallId !== "undefined" && mDispSelectedCallId) r.call = mDispSelectedCallId;
+      if (/service-detail/.test(r.page) && window.hzTkOpenId) r.tk = window.hzTkOpenId;   // 12.985: the open service ticket
       ["hz-ds-pop", "hz-eq-pop", "hz-av-pop", "hz-kb-pop"].forEach(function (id) { if (document.getElementById(id)) r.pops.push(id); });
       var sc = scroller(); r.y = Math.max(window.scrollY || 0, sc ? sc.scrollTop || 0 : 0);
       sessionStorage.setItem(KEY, JSON.stringify(r));
@@ -24844,6 +24845,8 @@ function hzFuelDraw(r) {
   };
   function restore(r) {
     try {
+      if (r.tk) { hzResumeTicket(r.tk); return; }   // 12.985 (Sam: "when I update while I'm looking at a ticket it returns me to a blank page with a service ticket header")
+      if (!r.tk && /service-detail/.test(r.page)) { r.page = isPhone ? "m-pg-service" : "pg-service"; r.key = "service"; }   // never the empty ticket page
       if (r.call && typeof mOpenDispatchCall === "function") mOpenDispatchCall(r.call);
       else if (isPhone && r.key && r.key !== "home" && typeof mNavShow === "function") mNavShow(r.key);
       else if (!isPhone && r.page && r.page !== "pg-home") {
@@ -24855,6 +24858,17 @@ function hzFuelDraw(r) {
       (r.pops || []).forEach(function (id) { var f = window[open[id]]; if (typeof f === "function") setTimeout(function () { try { f(); } catch (e) {} }, 500); });
       if (r.y) setTimeout(function () { try { var sc = scroller(); if (sc && sc.scrollHeight > sc.clientHeight) sc.scrollTop = r.y; else window.scrollTo(0, r.y); } catch (e) {} }, 1200);
     } catch (e) { console.warn("hzResume", e); }
+  }
+  /* 12.985: remember which ticket is open (both apps draw it with one function) and reopen it the normal way after an update */
+  ["mRenderTicketDetail", "renderTicketDetail"].forEach(function (n) { var o = window[n]; if (typeof o !== "function") return; window[n] = function (id) { window.hzTkOpenId = id; return o.apply(this, arguments); }; });
+  function hzResumeTicket(id) {
+    if (isPhone && typeof mOpenTicketDeepLink === "function") { mOpenTicketDeepLink(id); return; }
+    if (typeof goTo === "function") goTo("service");
+    var n = 0, t = setInterval(function () {
+      n++; var list = null; try { list = typeof allTickets !== "undefined" ? allTickets : null; } catch (e) {}
+      if (list && list.some(function (x) { return x.id === id; })) { clearInterval(t); openTicket(id); return; }
+      if (n >= 30) { clearInterval(t); try { db.collection("tickets").doc(id).get().then(function (d) { if (!d.exists) return; list = typeof allTickets !== "undefined" ? allTickets : null; if (list && !list.some(function (x) { return x.id === id; })) list.push(Object.assign({ id: id }, d.data())); openTicket(id); }); } catch (e) {} }
+    }, 500);
   }
   var r = null; try { r = JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch (e) {}
   if (!r || Date.now() - (r.at || 0) > 10 * 60000) { try { sessionStorage.removeItem(KEY); } catch (e) {} return; }
