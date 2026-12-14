@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.466"; window.M_BUILD = BUILD;
+  var BUILD = "9.468"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -25151,5 +25151,59 @@ function hzTkCancel(btn) {
 }
 </script>
 <style id="hz-tk-cancel-look">.hz-tk-cancel{width:100%;margin-top:10px;background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;border-radius:9px;padding:12px;font-family:'Oswald',sans-serif;font-weight:700;font-size:.85rem;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}</style>
+<script>
+/* 13.98 / 9.467 (Sam: "add a filter for ticket type"): Filter ▸ Type: All / Service / Restock / IT / Feature / Vehicle. Remembered on this device (hzTkType); works with status tabs, sort, Show and search. */
+var HZ_TKT = [["", "All"], ["general", "Service"], ["restock", "Restock"], ["it", "IT / App"], ["feature", "Feature"], ["erv", "Vehicle Usage"]];
+function hzTkTypeGet() { try { return localStorage.getItem("hzTkType") || ""; } catch (e) { return ""; } }
+function hzTkTypeOf(t) { var c = String((t && t.category) || "general"); return c === "service" ? "general" : c; }
+function hzTkTypeHtml() { var cur = hzTkTypeGet(); return '<span class="hz-tk-sortl">Type:</span>' + HZ_TKT.map(function (p) { return '<button type="button" class="' + (cur === p[0] ? 'on' : '') + '" onclick="hzTkTypeSet(\'' + p[0] + '\')">' + p[1] + '</button>'; }).join(""); }
+function hzTkTypeSet(v) {
+  try { localStorage.setItem("hzTkType", v || ""); } catch (e) {}
+  document.querySelectorAll(".hz-tk-typef").forEach(function (d) { d.innerHTML = hzTkTypeHtml(); });
+  if (document.getElementById("m-tickets-list") && typeof mRenderTickets === "function") mRenderTickets();
+  if (document.getElementById("tickets-list") && typeof renderTickets === "function") renderTickets();
+  if (typeof hzTkFiltLabel === "function") hzTkFiltLabel();
+}
+(function () {
+  document.querySelectorAll(".hz-tk-mine").forEach(function (d) { if (d.nextElementSibling && d.nextElementSibling.classList.contains("hz-tk-typef")) return; var m = document.createElement("div"); m.className = "hz-tk-mine hz-tk-typef"; m.innerHTML = hzTkTypeHtml(); d.parentNode.insertBefore(m, d.nextSibling); });
+  var sl = window.hzTkSortList;
+  if (typeof sl === "function") window.hzTkSortList = function () { var r = sl.apply(this, arguments), v = hzTkTypeGet(); return v ? r.filter(function (t) { return hzTkTypeOf(t) === v; }) : r; };
+  var fl = window.hzTkFiltLabel;
+  if (typeof fl === "function") window.hzTkFiltLabel = function () { fl.apply(this, arguments); var v = hzTkTypeGet(); if (!v) return; var n = (HZ_TKT.filter(function (p) { return p[0] === v; })[0] || [0, v])[1]; document.querySelectorAll(".hz-tk-top .hz-tk-fcur, .hz-tk-top-d .hz-tk-fcur").forEach(function (c) { c.textContent = (c.textContent ? c.textContent + " " : "") + "– " + n; }); };
+  try { hzTkFiltLabel(); } catch (e) {}
+})();
+</script>
+<script>
+/* 13.99 / 9.468 (Sam: "when i update while on the service ticket page keep my filter settings"):
+   Sort / Show / Type were already remembered. Now the status tab (Unassigned / Assigned / In Progress / Completed / All), the search text
+   and whether the Filter panel was open are saved before an update reload and put back on the Service list afterwards (within 10 min). */
+(function () {
+  var K = "hzTkResume";
+  function phone() { return !!document.getElementById("m-tickets-list"); }
+  function curTab() { try { return phone() ? mTicketStatusFilter : ticketStatusFilter; } catch (e) { return ""; } }
+  var save = window.hzResumeSave;
+  window.hzResumeSave = function () {
+    try {
+      var s = document.getElementById(phone() ? "m-tk-search" : "tk-search"), f = document.querySelector(".hz-tk-filt");
+      sessionStorage.setItem(K, JSON.stringify({ at: Date.now(), tab: curTab(), q: s ? s.value : "", open: !!(f && f.style.display !== "none") }));
+    } catch (e) {}
+    if (typeof save === "function") return save.apply(this, arguments);
+  };
+  var r = null; try { r = JSON.parse(sessionStorage.getItem(K) || "null"); sessionStorage.removeItem(K); } catch (e) {}
+  if (!r || Date.now() - (r.at || 0) > 10 * 60000) return;
+  var n = 0, t = setInterval(function () {
+    n++; if (n > 60) { clearInterval(t); return; }
+    var a = document.querySelector(".page.active"); if (!a || !/^(m-)?pg-service$/.test(a.id)) return;
+    clearInterval(t);
+    try {
+      var P = phone();
+      if (r.tab) { var b = [].find.call(document.querySelectorAll(P ? ".m-tk-tab" : ".ticket-tab"), function (x) { return (x.getAttribute("onclick") || "").indexOf("('" + r.tab + "'") !== -1; }); if (b) b.click(); }
+      if (r.q) { var s = document.getElementById(P ? "m-tk-search" : "tk-search"); if (s) { s.value = r.q; s.dispatchEvent(new Event("input", { bubbles: true })); } }
+      var f = document.querySelector(".hz-tk-filt"); if (r.open && f && f.style.display === "none" && typeof hzTkFilt === "function") hzTkFilt();
+      if (typeof hzTkFiltLabel === "function") hzTkFiltLabel();
+    } catch (e) { console.warn("hzTkResume", e); }
+  }, 500);
+})();
+</script>
 </body>
 </html>
