@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.430"; window.M_BUILD = BUILD;
+  var BUILD = "9.431"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -24348,12 +24348,16 @@ function hzMrepXlsx(rows, meta) {
 // notices are sent by the server (eduTick, eduCalFeed, eduEventWritten), by each member's own Notifications choice.
 var HZ_ED = { list: null, view: "month", ym: null, y: null, open: "", edit: null, host: null, busy: false, cal: null, showPast: false };
 var HZ_ED_KINDS = {
-  cme:      { l: "CME",      c: "#2f7cf6", i: "📘" },
-  training: { l: "Training", c: "#a259ff", i: "🧑‍🏫" },
-  meeting:  { l: "Meeting",  c: "#34c759", i: "🤝" },
-  drill:    { l: "Drill",    c: "#ff9500", i: "🚨" },
-  other:    { l: "Event",    c: "#e53935", i: "⭐" }   // 12.945 (Sam: "Event needs to be a distinct primary color. Red perhaps?")
+  // 12.981 (Sam: "Topics for new classes should be CME, Training, Recert – remove emojis"): no emoji on the types; new events pick
+  // CME / Training / Recert only (HZ_ED_PICK). Meeting / Drill / Event stay so events already saved keep their name and color.
+  cme:      { l: "CME",      c: "#2f7cf6", i: "" },
+  training: { l: "Training", c: "#a259ff", i: "" },
+  recert:   { l: "Recert",   c: "#ff9500", i: "" },
+  meeting:  { l: "Meeting",  c: "#34c759", i: "" },
+  drill:    { l: "Drill",    c: "#ff9500", i: "" },
+  other:    { l: "Event",    c: "#e53935", i: "" }   // 12.945 (Sam: "Event needs to be a distinct primary color. Red perhaps?")
 };
+var HZ_ED_PICK = ["cme", "training", "recert"];
 var HZ_ED_REM = [[15, "15 min"], [30, "30 min"], [60, "1 hour"], [120, "2 hours"], [180, "3 hours"], [360, "6 hours"], [720, "12 hours"], [1440, "1 day"], [2880, "2 days"], [4320, "3 days"], [10080, "1 week"]];
 function hzEdE() {   // the two apps name their globals differently
   var mob = typeof mCurrentUser !== "undefined" && mCurrentUser && typeof currentUser === "undefined";
@@ -24441,7 +24445,7 @@ function hzEdRow(ev) {
   var k = hzEdKind(ev), d = new Date(ev.start), past = ev.end < Date.now();
   return '<button class="hz-ed-row' + (past ? ' past' : '') + '" style="--k:' + k.c + '" onclick="hzEdShow(\'' + ev.id + '\')">'
     + '<span class="hz-ed-date"><b>' + d.getDate() + '</b><i>' + HZ_ED_MON[d.getMonth()] + '</i><em>' + HZ_ED_DOW[d.getDay()] + '</em></span>'
-    + '<span class="hz-ed-main"><span class="hz-ed-time">' + hzEdHm(ev.start) + ' – ' + hzEdHm(ev.end) + ' <span class="hz-ed-chip">' + k.i + ' ' + k.l + '</span></span>'
+    + '<span class="hz-ed-main"><span class="hz-ed-time">' + hzEdHm(ev.start) + ' – ' + hzEdHm(ev.end) + ' <span class="hz-ed-chip">' + (k.i ? k.i + ' ' : '') + k.l + '</span></span>'
     + '<span class="hz-ed-title">' + hzEdEsc(ev.title || "Event") + '</span>'
     + '<span class="hz-ed-where">' + (hzEdWhere(ev, true) || '<span style="opacity:.6">Place to be announced</span>') + '</span></span>'
     + '<span class="hz-ed-go">›</span></button>';
@@ -24455,7 +24459,7 @@ function hzEdDraw() {
     + '<div class="hz-ed-seg">' + [["month", "Month"], ["year", "Year"], ["all", "All"]].map(function(o) { return '<button class="' + (HZ_ED.view === o[0] ? 'on' : '') + '" onclick="hzEdSetView(\'' + o[0] + '\')">' + o[1] + '</button>'; }).join("") + '</div>'
     + (HZ_ED.view !== "all" ? '<div class="hz-ed-nav"><button onclick="hzEdStep(-1)" aria-label="Previous">◀</button><span>' + r[2] + '</span><button onclick="hzEdStep(1)" aria-label="Next">▶</button><button class="hz-ed-today" onclick="hzEdToday()">Today</button></div>' : '<div class="hz-ed-nav"><span>' + r[2] + '</span></div>')
     + '<div class="hz-ed-acts">' + (hzEdCanEdit() ? '<button class="hz-ed-btn gold" onclick="hzEdNew()">＋ New event</button>' : '') + '<button class="hz-ed-btn" id="hz-ed-sync" onclick="hzEdSync()">' + hzEdSyncLbl() + '</button></div>'
-    + '<div class="hz-ed-legend">' + Object.keys(HZ_ED_KINDS).map(function(k) { var x = HZ_ED_KINDS[k]; return '<span style="--k:' + x.c + '">' + x.l + '</span>'; }).join("") + '</div></div>';
+    + '<div class="hz-ed-legend">' + HZ_ED_PICK.map(function(k) { var x = HZ_ED_KINDS[k]; return '<span style="--k:' + x.c + '">' + x.l + '</span>'; }).join("") + '</div></div>';
   var body = "";
   if (!list.length) body = '<div class="hz-ed-empty">No events ' + (HZ_ED.view === "all" ? "yet" : "in " + r[2]) + '.</div>';
   else if (HZ_ED.view === "all") {
@@ -24491,7 +24495,7 @@ function hzEdDetailHtml(ev) {
   var g = "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(ev.title || "Event") + "&dates=" + hzEdGcal(ev.start) + "/" + hzEdGcal(ev.end) + "&details=" + encodeURIComponent((ev.notes || "") + (zu ? "\nZoom: " + zu : "")) + "&location=" + encodeURIComponent(ev.mode === "zoom" ? (zu || "Zoom") : (ev.location || ""));
   return '<div class="hz-ed"><div class="hz-ed-detail" style="--k:' + k.c + '">'
     + '<div class="hz-ed-dbar"><button class="hz-ed-btn" onclick="hzEdBack()">← All events</button>' + (hzEdCanEdit() ? '<span><button class="hz-ed-btn gold" onclick="hzEdEditOpen(\'' + ev.id + '\')">✏️ Edit</button><button class="hz-ed-btn red" onclick="hzEdDel(\'' + ev.id + '\')">🗑 Delete</button></span>' : '') + '</div>'
-    + '<div class="hz-ed-chip big">' + k.i + ' ' + k.l + '</div>' + (ev.testMode ? ' <span class="hz-ed-chip test">TEST</span>' : '')
+    + '<div class="hz-ed-chip big">' + (k.i ? k.i + ' ' : '') + k.l + '</div>' + (ev.testMode ? ' <span class="hz-ed-chip test">TEST</span>' : '')
     + '<h2 class="hz-ed-h">' + hzEdEsc(ev.title || "Event") + '</h2>' + rows
     + '<div class="hz-ed-dbar end"><a class="hz-ed-btn" href="' + g + '" target="_blank" rel="noopener">＋ Add just this one to Google Calendar ↗</a></div></div></div>';
 }
@@ -24508,7 +24512,7 @@ function hzEdFormHtml() {
   }).join("");
   return '<div class="hz-ed"><div class="hz-ed-detail hz-ed-form" style="--k:' + hzEdKind(e).c + '">'
     + '<div class="hz-ed-dbar"><button class="hz-ed-btn" onclick="hzEdBack()">← Cancel</button><b class="hz-ed-ftitle">' + (e.id ? '✏️ Edit event' : '＋ New event') + '</b></div>'
-    + f("Type", '<div class="hz-ed-kinds">' + Object.keys(HZ_ED_KINDS).map(function(k) { var x = HZ_ED_KINDS[k]; return '<button type="button" class="' + (e.kind === k ? 'on' : '') + '" style="--k:' + x.c + '" onclick="hzEdF();HZ_ED.edit.kind=\'' + k + '\';hzEdDraw()">' + x.i + ' ' + x.l + '</button>'; }).join("") + '</div>')
+    + f("Type", '<div class="hz-ed-kinds">' + HZ_ED_PICK.concat(e.kind && HZ_ED_PICK.indexOf(e.kind) === -1 && HZ_ED_KINDS[e.kind] ? [e.kind] : []).map(function(k) { var x = HZ_ED_KINDS[k]; return '<button type="button" class="' + (e.kind === k ? 'on' : '') + '" style="--k:' + x.c + '" onclick="hzEdF();HZ_ED.edit.kind=\'' + k + '\';hzEdDraw()">' + x.l + '</button>'; }).join("") + '</div>')
     + f("Title", '<input id="hz-ed-t" class="hz-ed-in" maxlength="120" placeholder="e.g. Monthly CME – Cardiac Emergencies" value="' + hzEdEsc(e.title || "") + '">')
     + '<div class="hz-ed-3">' + f("Date", '<input id="hz-ed-d" class="hz-ed-in" type="date" value="' + hzEdYmd(e.start) + '">') + f("Starts", '<input id="hz-ed-s" class="hz-ed-in" type="time" value="' + hzEdHm(e.start) + '">') + f("Ends", '<input id="hz-ed-e" class="hz-ed-in" type="time" value="' + hzEdHm(e.end) + '">', "Earlier than the start = next day") + '</div>'
     + f("Where", '<div class="hz-ed-kinds where">' + [["live", "📍 In person"], ["zoom", "💻 Zoom"], ["both", "📍 + 💻 Both"]].map(function(o) { return '<button type="button" class="' + (e.mode === o[0] ? 'on' : '') + '" onclick="hzEdF();HZ_ED.edit.mode=\'' + o[0] + '\';hzEdDraw()">' + o[1] + '</button>'; }).join("") + '</div>')
