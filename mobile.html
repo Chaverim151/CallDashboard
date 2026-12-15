@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.487"; window.M_BUILD = BUILD;
+  var BUILD = "9.489"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -24495,6 +24495,7 @@ function hzEdRow(ev) {
     + '<span class="hz-ed-main"><span class="hz-ed-time">' + hzEdHm(ev.start) + ' – ' + hzEdHm(ev.end) + ' <span class="hz-ed-chip">' + (k.i ? k.i + ' ' : '') + k.l + '</span></span>'
     + '<span class="hz-ed-title">' + hzEdEsc(ev.title || "Event") + '</span>'
     + '<span class="hz-ed-where">' + (hzEdWhere(ev, true) || '<span style="opacity:.6">Place to be announced</span>') + '</span></span>'
+    + (ev.mandatory === true ? '<span class="hz-ed-mand">Mandatory</span>' : '')   // 15.2 (Sam: "top right in italicized red")
     + '<span class="hz-ed-go">›</span></button>';
 }
 function hzEdDraw() {
@@ -24560,9 +24561,10 @@ function hzEdFormHtml() {
   return '<div class="hz-ed"><div class="hz-ed-detail hz-ed-form" style="--k:' + hzEdKind(e).c + '">'
     + '<div class="hz-ed-dbar"><button class="hz-ed-btn" onclick="hzEdBack()">← Cancel</button><b class="hz-ed-ftitle">' + (e.id ? '✏️ Edit event' : '＋ New event') + '</b></div>'
     + f("Type", '<div class="hz-ed-kinds">' + HZ_ED_PICK.concat(e.kind && HZ_ED_PICK.indexOf(e.kind) === -1 && HZ_ED_KINDS[e.kind] ? [e.kind] : []).map(function(k) { var x = HZ_ED_KINDS[k]; return '<button type="button" class="' + (e.kind === k ? 'on' : '') + '" style="--k:' + x.c + '" onclick="hzEdF();HZ_ED.edit.kind=\'' + k + '\';hzEdDraw()">' + x.l + '</button>'; }).join("") + '</div>')
+    + f("Mandatory", '<div class="hz-ed-kinds mand">' + [[false, "No"], [true, "Yes"]].map(function(o) { return '<button type="button" class="' + ((e.mandatory === true) === o[0] ? 'on' : '') + '" onclick="hzEdF();HZ_ED.edit.mandatory=' + o[0] + ';hzEdDraw()">' + o[1] + '</button>'; }).join("") + '</div>')   // 15.2 (Sam: "an option to mark an event as Mandatory")
     + f("Title", '<input id="hz-ed-t" class="hz-ed-in" maxlength="120" placeholder="e.g. Monthly CME – Cardiac Emergencies" value="' + hzEdEsc(e.title || "") + '">')
     + '<div class="hz-ed-3">' + f("Date", '<input id="hz-ed-d" class="hz-ed-in" type="date" value="' + hzEdYmd(e.start) + '">') + f("Starts", '<input id="hz-ed-s" class="hz-ed-in" type="time" value="' + hzEdHm(e.start) + '">') + f("Ends", '<input id="hz-ed-e" class="hz-ed-in" type="time" value="' + hzEdHm(e.end) + '">') + '</div>'
-    + f("Where", '<div class="hz-ed-kinds where">' + [["live", "📍 In person"], ["zoom", "💻 Zoom"], ["both", "📍 + 💻 Both"]].map(function(o) { return '<button type="button" class="' + (e.mode === o[0] ? 'on' : '') + '" onclick="hzEdF();HZ_ED.edit.mode=\'' + o[0] + '\';hzEdDraw()">' + o[1] + '</button>'; }).join("") + '</div>')
+    + f("Where", '<div class="hz-ed-kinds where">' + [["live", "In person"], ["zoom", "Zoom"]]   /* 15.2 (Sam: "Only give choice of Zoom / In-Person. And NO EMOJI") */.map(function(o) { return '<button type="button" class="' + (e.mode === o[0] ? 'on' : '') + '" onclick="hzEdF();HZ_ED.edit.mode=\'' + o[0] + '\';hzEdDraw()">' + o[1] + '</button>'; }).join("") + '</div>')
     + (e.mode !== "zoom" ? f("Address / place", '<input id="hz-ed-l" class="hz-ed-in" maxlength="200" placeholder="e.g. 1587 Lincoln Hwy, Edison" value="' + hzEdEsc(e.location || "") + '">') : '')
     + (e.mode !== "live" ? '<div class="hz-ed-3">' + f("Zoom link", '<input id="hz-ed-zu" class="hz-ed-in" placeholder="https://zoom.us/j/…" value="' + hzEdEsc(e.zoomUrl || "") + '">') + f("Meeting ID", '<input id="hz-ed-zi" class="hz-ed-in" maxlength="40" value="' + hzEdEsc(e.zoomId || "") + '">') + f("Passcode", '<input id="hz-ed-zp" class="hz-ed-in" maxlength="40" value="' + hzEdEsc(e.zoomPass || "") + '">') + '</div>' : '')
     + f("Details / notes", '<textarea id="hz-ed-n" class="hz-ed-in" rows="5" maxlength="4000" placeholder="Agenda, what to bring, CE hours, instructor…">' + hzEdEsc(e.notes || "") + '</textarea>', "Web addresses become links people can tap.")
@@ -24608,6 +24610,7 @@ function hzEdSave() {
     location: e.mode === "zoom" ? "" : String(e.location || "").trim().slice(0, 200),
     zoomUrl: e.mode === "live" ? "" : hzEdSafeUrl(e.zoomUrl), zoomId: e.mode === "live" ? "" : String(e.zoomId || "").trim().slice(0, 40), zoomPass: e.mode === "live" ? "" : String(e.zoomPass || "").trim().slice(0, 40),
     notes: String(e.notes || "").slice(0, 4000),
+    mandatory: e.mandatory === true,   // 15.2
     links: (e.links || []).map(function(l) { return { label: String(l.label || "").trim().slice(0, 80), url: hzEdSafeUrl(l.url) }; }).filter(function(l) { return l.url; }).slice(0, 10),
     reminders: (e.reminders || []).map(Number).filter(function(m) { return m >= 5 && m <= 20160; }).sort(function(a, b) { return b - a; }),
     updatedAt: Date.now(), updatedBy: me.unit || "", updatedByUid: me.uid
@@ -25168,7 +25171,7 @@ function hzTkCancel(btn) {
 <style id="hz-tk-cancel-look">.hz-tk-cancel{width:100%;margin-top:10px;background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;border-radius:9px;padding:12px;font-family:'Oswald',sans-serif;font-weight:700;font-size:.85rem;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}</style>
 <script>
 /* 13.98 / 9.467 (Sam: "add a filter for ticket type"): Filter ▸ Type: All / Service / Restock / IT / Feature / Vehicle. Remembered on this device (hzTkType); works with status tabs, sort, Show and search. */
-var HZ_TKT = [["", "All"], ["general", "Service"], ["restock", "Restock"], ["it", "IT / App"], ["feature", "Feature"], ["erv", "Vehicle Usage"]];
+var HZ_TKT = [["", "All"], ["general", "Service"], ["restock", "Restock"], ["it", "IT / App"], ["feature", "Feature"]];   // 15.1 (Sam: "Vehicle usage isn't a ticket"): no Vehicle Usage type
 function hzTkTypeGet() { try { return localStorage.getItem("hzTkType") || ""; } catch (e) { return ""; } }
 function hzTkTypeOf(t) { var c = String((t && t.category) || "general"); return c === "service" ? "general" : c; }
 function hzTkTypeHtml() { var cur = hzTkTypeGet(); return '<span class="hz-tk-sortl">Type:</span>' + HZ_TKT.map(function (p) { return '<button type="button" class="' + (cur === p[0] ? 'on' : '') + '" onclick="hzTkTypeSet(\'' + p[0] + '\')">' + p[1] + '</button>'; }).join(""); }
@@ -25182,7 +25185,9 @@ function hzTkTypeSet(v) {
 (function () {
   document.querySelectorAll(".hz-tk-mine").forEach(function (d) { if (d.nextElementSibling && d.nextElementSibling.classList.contains("hz-tk-typef")) return; var m = document.createElement("div"); m.className = "hz-tk-mine hz-tk-typef"; m.innerHTML = hzTkTypeHtml(); d.parentNode.insertBefore(m, d.nextSibling); });
   var sl = window.hzTkSortList;
-  if (typeof sl === "function") window.hzTkSortList = function () { var r = sl.apply(this, arguments), v = hzTkTypeGet(); return v ? r.filter(function (t) { return hzTkTypeOf(t) === v; }) : r; };
+  if (typeof sl === "function") window.hzTkSortList = function () { var r = sl.apply(this, arguments), v = hzTkTypeGet(); r = r.filter(function (t) { return hzTkTypeOf(t) !== "erv"; });   // 15.1 (Sam: "Vehicle usage isn't a ticket. It's in a separate tile"): never in Service Tickets
+    if (v === "erv") { try { localStorage.removeItem("hzTkType"); } catch (e) {} v = ""; }
+    return v ? r.filter(function (t) { return hzTkTypeOf(t) === v; }) : r; };
   var fl = window.hzTkFiltLabel;
   if (typeof fl === "function") window.hzTkFiltLabel = function () { fl.apply(this, arguments); var v = hzTkTypeGet(); if (!v) return; var n = (HZ_TKT.filter(function (p) { return p[0] === v; })[0] || [0, v])[1]; document.querySelectorAll(".hz-tk-top .hz-tk-fcur, .hz-tk-top-d .hz-tk-fcur").forEach(function (c) { c.textContent = (c.textContent ? c.textContent + " " : "") + "– " + n; }); };
   try { hzTkFiltLabel(); } catch (e) {}
@@ -25373,5 +25378,6 @@ function hzTkReassignCancel(id, reopen) {
 }
 </script>
 <style id="hz-tka-cancel-look">html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) .hz-tka-cancel{background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;border-radius:9px;padding:8px 16px;font-weight:700;cursor:pointer;margin-left:8px}</style>
+<style id="hz-ed-mand-look">/* 15.2 */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-ed-row{position:relative !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-ed-mand{position:absolute;top:8px;right:14px;font-style:italic;font-weight:700;font-size:.85rem;color:#ff3b30 !important;-webkit-text-fill-color:#ff3b30 !important;pointer-events:none}</style>
 </body>
 </html>
