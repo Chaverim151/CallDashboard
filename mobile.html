@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.479"; window.M_BUILD = BUILD;
+  var BUILD = "9.480"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -22763,7 +22763,7 @@ function hzDsOpenHtml() {
   HZ_DS.openGroups = {}; rec.forEach(function(g) { HZ_DS.openGroups[g[0].id] = g; });
   var acts = function(s) { return (HZ_DS.coord && s.waHold ? '<span class="hz-ds-pill">⏸ On hold</span>' : '') + hzDsReqBtn(s) + (HZ_DS.coord ? '<button class="hz-kb-sm" title="Change" onclick="hzDsEdit(\'' + s.id + '\')">✏️</button>' : ''); };
   var held = HZ_DS.coord ? hzDsHeld().length : 0;   // 12.962
-  return (held ? '<button class="hz-kb-btn go" style="width:100%;margin:0 0 10px" onclick="hzDsPostMenu()">📣 Post open shifts (' + held + ' on hold)</button>' : '') + '<div class="hz-ds-note">Open shifts in the next 30 days. Tap 🙋 to ask for the whole shift or part of it — a dispatch coordinator approves it.</div>'
+  return (held ? '<button class="hz-kb-btn go" style="width:100%;margin:0 0 10px" onclick="hzDsPostMenu()">📣 Post open shifts (' + held + ' on hold)</button>' : '') + '<div class="hz-ds-note">Open shifts in the next 30 days. Tap Take to take the whole shift or part of it — it is yours right away and the dispatch coordinators are told.</div>'
     + (rec.length ? '<div class="hz-ds-day">🔁 Recurring open shifts</div>' + rec.map(function(g) { var f = g[0];
         return '<div class="hz-ds-row open"><div class="t"><b>Every ' + HZ_DS_DOW[hzDsDow(hzDsYmd(f.start))] + ' ' + hzDsRange(f) + '</b><small>' + hzDsLen(f) + ' – repeats every week</small></div><div class="w">OPEN <small>Next: ' + g.slice(0, 3).map(function(x) { return hzDsDayLabel(hzDsYmd(x.start)).slice(4); }).join(', ') + '</small></div><div class="a">' + acts(f) + '</div></div>'; }).join("") : '')
     + hzDsByDay(singles, acts);
@@ -22822,7 +22822,7 @@ function hzDsReqBtn(s) {   // 12.629 (Sam): open shifts can be requested from th
   if (s.uid) return hzDsDropBtn(s);   // 12.641: my own shift → ask to cancel it
   if (s.end <= Date.now()) return "";
   var r = HZ_DS.myReqs.filter(function(x) { return x.status === "pending" && x.shiftId === s.id; })[0];
-  return r ? '<span class="hz-ds-pill">Requested ' + hzDsHm(r.start) + " – " + hzDsHm(r.end) + '</span>' : '<button class="hz-kb-btn go hz-ds-req" onclick="hzDsReqForm(\'' + s.id + '\')">🙋 Request</button>';
+  return r ? '<span class="hz-ds-pill">Requested ' + hzDsHm(r.start) + " – " + hzDsHm(r.end) + '</span>' : '<button class="hz-kb-btn go hz-ds-req" onclick="hzDsReqForm(\'' + s.id + '\')">Take</button>';
 }
 // 12.641 (Sam: "dispatchers who can't make their shift can request to cancel it — it only cancels with dispatch coordinator / admin approval"):
 // a dispRequests doc with kind "drop" (the whole shift or part of it). Approved → that time becomes an open shift; the rest stays theirs.
@@ -22831,7 +22831,7 @@ function hzDsDropBtn(s) {
   var r = HZ_DS.myReqs.filter(function(x) { return x.status === "pending" && x.kind === "drop" && x.shiftId === s.id; })[0];
   // 12.748 (Sam: "turn it into one button on the schedule card — Modify shift — which shows a modal: Drop shift, Select coverage, Trade shifts; same approval process")
   var pill = hzDsCoverBtn(s);
-  if (r) return '<span class="hz-ds-pill">Dropping' + (r.full ? '' : ' ' + hzDsHm(r.start) + " – " + hzDsHm(r.end)) + '…</span>';   // 12.962: a drop goes through by itself in seconds (12.937) – no Retract while it does
+  if (r) return '<span class="hz-ds-pill">Drop requested' + (r.full ? '' : ' ' + hzDsHm(r.start) + " – " + hzDsHm(r.end)) + ' – waiting for approval</span>' + hzDsRetractBtn(r);   // 14.92: drops wait for a coordinator again – the dispatcher can retract
   if (pill) return pill;
   return '<button class="hz-kb-btn hz-ds-drop" onclick="hzDsModify(\'' + s.id + '\')">✏️ Modify shift</button>';
 }
@@ -22847,17 +22847,17 @@ function hzDsModify(id) {
   var s = hzDsFind(id); if (!s) return;
   var opt = function(fn, icon, title, sub) { return '<button class="hz-ds-modopt" onclick="hzDsDlgClose();' + fn + '(\'' + id + '\')"><span class="i">' + icon + '</span><span class="t"><b>' + title + '</b><small>' + sub + '</small></span><span class="c">›</span></button>'; };
   hzDsDlg("✏️ Modify shift", '<div class="hz-ds-note">' + hzDsDayLabel(hzDsYmd(s.start)) + ' – your shift ' + hzDsRange(s) + ' (' + hzDsLen(s) + ')</div>'
-    + opt("hzDsDropForm", "↩️", "Drop shift", "Give up all or part of it — it becomes an open shift right away.")
-    + opt("hzDsCoverForm", "🤝", "Select coverage", "Ask a specific dispatcher to cover all or part of it — they accept, then a coordinator approves.")
-    + opt("hzDsTradeForm", "🔁", "Trade shifts", "Swap it for one of another dispatcher's shifts — they accept, then a coordinator approves.")
+    + opt("hzDsDropForm", "↩️", "Drop shift", "Ask to give up all or part of it — a dispatch coordinator approves it, then it becomes an open shift.")
+    + opt("hzDsCoverForm", "🤝", "Select coverage", "Ask a specific dispatcher to cover all or part of it — when they accept, it is theirs.")
+    + opt("hzDsTradeForm", "🔁", "Trade shifts", "Swap it for one of another dispatcher's shifts — when they accept, the shifts switch.")
     + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Close</button></div>');
 }
 // 12.746: 🤝 ask a specific dispatcher to cover (all of it or part) — they accept, then a coordinator / admin approves
 function hzDsCoverBtn(s) {
   var c = HZ_DS.myReqs.filter(function(x) { return (x.status === "awaiting" || x.status === "pending") && x.kind === "cover" && x.shiftId === s.id; })[0];
-  if (c) return '<span class="hz-ds-pill">🤝 ' + hzDsEsc(c.coverUnit || c.coverName || "") + (c.status === "awaiting" ? ' – waiting for them' : ' – waiting for approval') + '</span>' + hzDsRetractBtn(c);
+  if (c) return '<span class="hz-ds-pill">🤝 ' + hzDsEsc(c.coverUnit || c.coverName || "") + (c.status === "awaiting" ? ' – waiting for them' : ' – updating') + '</span>' + hzDsRetractBtn(c);
   var t = HZ_DS.myReqs.filter(function(x) { return (x.status === "awaiting" || x.status === "pending") && x.kind === "trade" && x.shiftId === s.id; })[0];
-  if (t) return '<span class="hz-ds-pill">🔁 Trade with ' + hzDsEsc(t.coverUnit || "") + (t.status === "awaiting" ? ' – waiting for them' : ' – waiting for approval') + '</span>' + hzDsRetractBtn(t);
+  if (t) return '<span class="hz-ds-pill">🔁 Trade with ' + hzDsEsc(t.coverUnit || "") + (t.status === "awaiting" ? ' – waiting for them' : ' – updating') + '</span>' + hzDsRetractBtn(t);
   return "";   // 12.748: the buttons moved into ✏️ Modify shift
 }
 // 12.747 (Sam: "add functionality for dispatchers to trade shifts — same thing, both sides accept and then admin approves"):
@@ -22866,7 +22866,7 @@ function hzDsTradeForm(id) {
   var s = hzDsFind(id), me = HZ_DS.me || {}; if (!s) return;
   HZ_DS.reqShift = s; HZ_DS.tradeTheirs = [];
   var opts = (HZ_DS.dispatchers || []).filter(function(u) { return u.uid !== me.uid; }).map(function(u) { return '<option value="' + hzDsEsc(u.uid) + '">' + hzDsEsc((u.unit ? u.unit + " " : "") + u.name) + '</option>'; }).join("");
-  var h = '<div class="hz-ds-note">You give: <b>' + hzDsDayLabel(hzDsYmd(s.start)) + ' ' + hzDsRange(s) + '</b> (' + hzDsLen(s) + ')<br>Two steps: the other dispatcher has to <b>accept</b>, then a dispatch coordinator or admin has to <b>approve</b>. Until then nothing changes on the schedule.</div>'
+  var h = '<div class="hz-ds-note">You give: <b>' + hzDsDayLabel(hzDsYmd(s.start)) + ' ' + hzDsRange(s) + '</b> (' + hzDsLen(s) + ')<br>The other dispatcher has to <b>accept</b> — the moment they do, the two shifts switch and the dispatch coordinators are told. Until then nothing changes on the schedule.</div>'
     + '<label class="hz-kb-l">Trade with<select id="ds-t-who" class="hz-ds-who" onchange="hzDsTradeWho()"><option value="">— Choose a dispatcher —</option>' + opts + '</select></label>'
     + '<div id="ds-t-theirs"></div>'
     + '<label class="hz-kb-l">Note (optional — they and the coordinator see it)<input id="ds-q-note" maxlength="300"></label>'
@@ -22900,7 +22900,7 @@ function hzDsCoverForm(id) {
   var s = hzDsFind(id), me = HZ_DS.me || {}; if (!s) return;
   HZ_DS.reqKind = "cover"; HZ_DS.reqShift = s;
   var opts = (HZ_DS.dispatchers || []).filter(function(u) { return u.uid !== me.uid; }).map(function(u) { return '<option value="' + hzDsEsc(u.uid) + '">' + hzDsEsc((u.unit ? u.unit + " " : "") + u.name) + '</option>'; }).join("");
-  var h = '<div class="hz-ds-note">' + hzDsDayLabel(hzDsYmd(s.start)) + ' – your shift ' + hzDsRange(s) + ' (' + hzDsLen(s) + ')<br>Two steps: the dispatcher you pick has to <b>accept</b>, then a dispatch coordinator or admin has to <b>approve</b>. Until then you are still on the schedule.</div>'
+  var h = '<div class="hz-ds-note">' + hzDsDayLabel(hzDsYmd(s.start)) + ' – your shift ' + hzDsRange(s) + ' (' + hzDsLen(s) + ')<br>The dispatcher you pick has to <b>accept</b> — the moment they do, that time is theirs and the dispatch coordinators are told. Until then you are still on the schedule.</div>'
     + '<label class="hz-kb-l">Who should cover?<select id="ds-q-who" class="hz-ds-who"><option value="">— Choose a dispatcher —</option>' + opts + '</select></label>'
     + '<div class="hz-kb-seg"><button type="button" id="ds-q-full" class="on" onclick="hzDsReqPart(false)">The whole shift</button><button type="button" id="ds-q-part" onclick="hzDsReqPart(true)">Part of it</button></div>'
     + '<div id="ds-q-times" style="display:none"><div class="hz-ds-2"><label class="hz-kb-l">From (24h)<input id="ds-q-st" value="' + hzDsHm(s.start) + '" maxlength="5" inputmode="numeric" oninput="hzDsReqCheck()"></label><label class="hz-kb-l">To (24h)<input id="ds-q-en" value="' + hzDsHm(s.end) + '" maxlength="5" inputmode="numeric" oninput="hzDsReqCheck()"></label></div>'
@@ -22926,7 +22926,7 @@ function hzDsCoverAsksHtml() {
   var L = (HZ_DS.coverReqs || []).filter(function(r) { return r.status === "awaiting" || (r.status === "pending" && r.end > Date.now()); });
   if (!L.length) return "";
   return '<div class="hz-ds-day">🤝 Asked to cover or trade</div>' + L.map(function(r) {
-    return '<div class="hz-ds-rq hz-ds-ask"><div class="h"><b>' + hzDsEsc((r.unit || "") + " " + (r.name || "")) + '</b><span>' + (r.status === "awaiting" ? "⏳ Waiting for you" : "You accepted – waiting for approval") + '</span></div>'
+    return '<div class="hz-ds-rq hz-ds-ask"><div class="h"><b>' + hzDsEsc((r.unit || "") + " " + (r.name || "")) + '</b><span>' + (r.status === "awaiting" ? "⏳ Waiting for you" : "You accepted – updating the schedule") + '</span></div>'
       + (r.kind === "trade" ? '<div class="hz-ds-kind">🔁 Offers to trade shifts</div><div>You take: <b>' + hzDsWhen(r.start, r.end) + '</b></div><div>They take yours: <b>' + hzDsWhen(r.theirStart, r.theirEnd) + '</b></div>'
         : '<div class="hz-ds-kind">🤝 Asks you to cover their shift</div><div>' + hzDsWhen(r.start, r.end) + (r.full ? ' (the whole shift)' : ' (part of the shift)') + '</div>')
       + (r.note ? '<div class="nt">“' + hzDsEsc(r.note) + '”</div>' : '')
@@ -22938,13 +22938,13 @@ function hzDsReqWord() { return HZ_DS.reqKind === "drop" || HZ_DS.reqKind === "c
 function hzDsDropForm(id) {
   var s = hzDsFind(id); if (!s) return;
   HZ_DS.reqKind = "drop"; HZ_DS.reqShift = s;
-  var h = '<div class="hz-ds-note">' + hzDsDayLabel(hzDsYmd(s.start)) + ' – your shift ' + hzDsRange(s) + ' (' + hzDsLen(s) + ')<br>It is dropped right away — that time becomes an open shift and the dispatch coordinator is told.</div>'
+  var h = '<div class="hz-ds-note">' + hzDsDayLabel(hzDsYmd(s.start)) + ' – your shift ' + hzDsRange(s) + ' (' + hzDsLen(s) + ')<br>A dispatch coordinator has to <b>approve</b> the drop. Until then the shift is still yours — please don\'t count on being off until you hear back.</div>'
     + '<div class="hz-kb-seg"><button type="button" id="ds-q-full" class="on" onclick="hzDsReqPart(false)">The whole shift</button><button type="button" id="ds-q-part" onclick="hzDsReqPart(true)">Part of it</button></div>'
     + '<div id="ds-q-times" style="display:none"><div class="hz-ds-2"><label class="hz-kb-l">From (24h)<input id="ds-q-st" value="' + hzDsHm(s.start) + '" maxlength="5" inputmode="numeric" oninput="hzDsReqCheck()"></label><label class="hz-kb-l">To (24h)<input id="ds-q-en" value="' + hzDsHm(s.end) + '" maxlength="5" inputmode="numeric" oninput="hzDsReqCheck()"></label></div>'
     + '<div class="hz-kb-note" id="ds-q-warn">The time you cannot make, inside your shift (' + hzDsRange(s) + ').</div></div>'
     + '<label class="hz-kb-l">Reason (optional)<input id="ds-q-note" maxlength="300"></label>'
-    + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Close</button><button class="hz-kb-btn go" id="ds-q-send" onclick="hzDsReqSend(\'' + id + '\')">Drop shift</button></div>';
-  hzDsDlg("↩️ Drop shift", h);
+    + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Close</button><button class="hz-kb-btn go" id="ds-q-send" onclick="hzDsReqSend(\'' + id + '\')">Ask to drop</button></div>';
+  hzDsDlg("↩️ Ask to drop this shift", h);
 }
 function hzDsMinWeek() {   // 12.961: how far back ‹ Prev goes – 30 days for people who can edit the schedule, this week for everyone else
   if (!HZ_DS.coord) return 0;
@@ -22959,7 +22959,7 @@ function hzDsReqHtml() {
   var st = { pending: "⏳ Waiting", approved: "Approved", denied: "❌ Denied", cancelled: "↩️ Cancelled", awaiting: "⏳ Waiting", declined: "❌ Declined" };
   var cw = function(r) { return hzDsEsc(((r.coverUnit || "") + " " + (r.coverName || "")).trim()); };
   return asks + list.map(function(r) {
-    var stTxt = r.kind === "cover" || r.kind === "trade" ? (r.status === "awaiting" ? "⏳ Waiting for " + hzDsEsc(r.coverUnit || "them") + " to accept" : r.status === "pending" ? "⏳ " + hzDsEsc(r.coverUnit || "They") + " accepted – waiting for approval" : r.status === "declined" ? "❌ " + hzDsEsc(r.coverUnit || "They") + " declined" : (st[r.status] || r.status)) : (st[r.status] || r.status);
+    var stTxt = r.kind === "cover" || r.kind === "trade" ? (r.status === "awaiting" ? "⏳ Waiting for " + hzDsEsc(r.coverUnit || "them") + " to accept" : r.status === "pending" ? "⏳ " + hzDsEsc(r.coverUnit || "They") + " accepted – updating the schedule" : r.status === "declined" ? "❌ " + hzDsEsc(r.coverUnit || "They") + " declined" : (st[r.status] || r.status)) : (st[r.status] || r.status);
     return '<div class="hz-ds-rq"><div class="h"><b>' + hzDsEsc((r.unit || "") + " " + (r.name || "")) + '</b><span>' + stTxt + '</span></div>'
       + '<div class="hz-ds-kind">' + (r.kind === "trade" ? "🔁 Trade with " + cw(r) + '</div><div>' + hzDsEsc(r.unit || "") + ' gives: ' + hzDsWhen(r.start, r.end) + '</div><div>' + hzDsEsc(r.coverUnit || "") + ' gives: ' + hzDsWhen(r.theirStart, r.theirEnd) : r.kind === "cover" ? "🤝 Asks " + cw(r) + " to cover their shift" : r.kind === "drop" ? "↩️ Asks to drop their shift" : r.repeat ? "🙋 Asks for the open shift EVERY " + HZ_DS_DOW[r.repeatDow] + " " + hzDsEsc(r.repeatSt + " – " + r.repeatEn) + " (recurring)" : "🙋 Asks for an open shift") + '</div>'   // 12.641 / 12.746
       + (r.kind === "trade" ? '' : r.repeat ? '<div>Starting ' + hzDsDayLabel(hzDsYmd(r.start)) + (r.approvedCount ? ' – ' + r.approvedCount + ' weeks' : '') + '</div>' : '<div>' + hzDsDayLabel(hzDsYmd(r.start)) + ' – ' + hzDsHm(r.start) + " – " + hzDsHm(r.end) + (r.full ? ' (the whole shift)' : ' (part of the shift)') + '</div>')
@@ -23482,9 +23482,9 @@ function hzDsReqForm(id) {
     + '<div class="hz-kb-seg" id="ds-q-seg"' + (grp ? ' style="display:none"' : '') + '><button type="button" id="ds-q-full" class="on" onclick="hzDsReqPart(false)">The whole shift</button><button type="button" id="ds-q-part" onclick="hzDsReqPart(true)">Part of it</button></div>'
     + '<div id="ds-q-times" style="display:none"><div class="hz-ds-2"><label class="hz-kb-l">From (24h)<input id="ds-q-st" value="' + hzDsHm(s.start) + '" maxlength="5" inputmode="numeric" oninput="hzDsReqCheck()"></label><label class="hz-kb-l">To (24h)<input id="ds-q-en" value="' + hzDsHm(s.end) + '" maxlength="5" inputmode="numeric" oninput="hzDsReqCheck()"></label></div>'
     + '<div class="hz-kb-note" id="ds-q-warn">Any time inside the open shift (' + hzDsRange(s) + ').</div></div>'
-    + '<label class="hz-kb-l">Note to the coordinator (optional)<input id="ds-q-note" maxlength="300"></label>'
-    + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Cancel</button><button class="hz-kb-btn go" id="ds-q-send" onclick="hzDsReqSend(\'' + id + '\')">Send request</button></div>';
-  hzDsDlg("🙋 Request this shift", h);
+    + '<label class="hz-kb-l">Note (optional – the coordinators see it)<input id="ds-q-note" maxlength="300"></label>'
+    + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Cancel</button><button class="hz-kb-btn go" id="ds-q-send" onclick="hzDsReqSend(\'' + id + '\')">Take it</button></div>';
+  hzDsDlg("Take this shift", h);
   HZ_DS.reqShift = s; HZ_DS.reqKind = "take";
 }
 // 12.633 (Sam: "make it a type-to-enter field that should have a warning and block the request if you go over"): any minute, checked as you type
@@ -23552,7 +23552,7 @@ function hzDsReqSend(id) {
   var rep = kind === "take" && HZ_DS.reqRepeat && (HZ_DS.openGroups || {})[id];   // 12.767: every week
   db.collection("dispRequests").add(Object.assign({ kind: kind, shiftId: id, uid: me.uid, unit: me.unit, name: me.name, start: rep ? s.start : start, end: rep ? s.end : end, full: rep ? true : start === s.start && end === s.end, note: hzDsV("ds-q-note"), status: "pending", createdAt: Date.now() },
     rep ? { repeat: true, repeatDow: hzDsDow(hzDsYmd(s.start)), repeatSt: hzDsHm(s.start), repeatEn: hzDsHm(s.end), ruleId: s.ruleId || "" } : {}))
-    .then(function(ref) { hzDsDlgClose(); hzDsToast(kind === "drop" ? "Shift dropped — that time is an open shift now" : "Request sent to the dispatch coordinator"); hzDsLoad(); if (kind === "drop") hzDsWatchDrop(ref, s); /* 12.956: refresh as soon as the server has dropped it */ /* 12.937 (Sam: remove the approve / deny step when a dispatcher drops a shift): the server drops it at once */ }).catch(function(e) { hzDsMsg("Not sent: " + e.message, true); });
+    .then(function(ref) { hzDsDlgClose(); hzDsToast(kind === "drop" ? "Drop request sent – the shift stays yours until a dispatch coordinator approves" : "Taking the shift…"); hzDsLoad(); if (kind !== "drop") hzDsWatchTake(ref); /* 14.92 (Sam): takes are done by the server at once; drops wait for a coordinator */ /* 12.956: refresh as soon as the server has dropped it */ /* 12.937 (Sam: remove the approve / deny step when a dispatcher drops a shift): the server drops it at once */ }).catch(function(e) { hzDsMsg("Not sent: " + e.message, true); });
 }
 function hzDsReqCancel(rid) { db.collection("dispRequests").doc(rid).update({ status: "cancelled" }).then(function() { hzDsToast("Request cancelled"); hzDsLoad(); }).catch(function(e) { hzDsToast(e.message, true); }); }
 // ── coordinator: approve / deny ──
@@ -23800,7 +23800,7 @@ function hzDsRemHtml() {
 function hzDsReqCfgHtml() {
   var q = (HZ_DS.cfg || {}).req || {}, ck = function(id, on, label) { return '<label><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '> ' + label + '</label>'; };
   return '<div class="hz-kb-l" style="margin-top:18px;font-size:.8rem;opacity:1">🙋 Open-shift requests</div>'
-    + '<div class="hz-ds-note">When a dispatcher asks for an open shift (or part of one), and when it is approved or denied.</div>'
+    + '<div class="hz-ds-note">When a dispatcher takes an open shift (or part of one), or two dispatchers swap or cover shifts – it happens right away, no approval; these people are told.</div>'
     + '<div class="hz-kb-l">Tell about a new request</div><div class="hz-kb-roles">' + ck("ds-q-coord", q.coord !== false, "Dispatch Coordinators") + ck("ds-q-admins", q.admins === true, "Admins") + '</div>'
     + '<div class="hz-kb-note">If nobody is a Dispatch Coordinator, admins are always told.</div>'
     + '<div class="hz-kb-note">Where it takes effect: who is told the next time a request is sent. The dispatcher who asked is always told the answer.</div>';   // 12.642 (Sam): how it is sent moved to How It's Sent
@@ -23841,7 +23841,7 @@ function hzDsRemAdd() {
 function hzDsDropCfgHtml() {
   var q = (HZ_DS.cfg || {}).drop || {}, ck = function(id, on, label) { return '<label><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '> ' + label + '</label>'; };
   return '<div class="hz-kb-l" style="margin-top:18px;font-size:.8rem;opacity:1">↩️ When a dispatcher drops a shift</div>'
-    + '<div class="hz-ds-note">A dispatcher who cannot make their shift drops it (or part of it) right away – that time becomes an open shift. No approval is needed; these people are told it happened.</div>'
+    + '<div class="hz-ds-note">A dispatcher who cannot make their shift asks to drop it (or part of it). A dispatch coordinator approves or denies it; when approved, that time becomes an open shift. These people are told about each drop request.</div>'
     + '<div class="hz-kb-l">Tell when a shift is dropped</div><div class="hz-kb-roles">' + ck("ds-x-coord", q.coord !== false, "Dispatch Coordinators") + ck("ds-x-admins", q.admins === true, "Admins") + '</div>'
     + '<div class="hz-kb-note">If nobody is a Dispatch Coordinator, admins are always told.</div>'
     + '<div class="hz-kb-note">Where it takes effect: who is told the next time a shift is dropped. If a drop cannot go through (the shift changed), the dispatcher is told why.</div>';
@@ -25319,5 +25319,26 @@ function hzNsTkBy(g) {   // 14.7 (Sam: "it should also be delivery method"): pre
 #hz-ds-testask .hz-dsta-no{background:#d4a017;color:#000;-webkit-text-fill-color:#000;border:2px solid #d4a017}
 #hz-ds-testask .hz-dsta-go{background:#000;color:#d4a017;-webkit-text-fill-color:#d4a017;border:2px solid #d4a017}</style>
 <style id="hz-ds-donebtn-look">/* 14.91 */ html body:not(#hzA):not(#hzB):not(#hzC) .hz-ds-donebtn{display:block;margin:0 auto 10px;background:none !important;border:0 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;font-size:.85rem;font-weight:600;text-decoration:underline;cursor:pointer;padding:4px 8px}</style>
+<script>
+/* 14.92 / 9.480 (Sam: "Dispatchers don't need to request to take or swap a shift. They do need to request to drop a shift. All make
+   notifications to the dispatch coordinators."): taking an open shift is done by the server at once (watch it and say so);
+   a swap or cover happens the moment the other dispatcher accepts; a drop waits for a dispatch coordinator's approval. */
+function hzDsWatchTake(ref) {
+  if (!ref || !ref.onSnapshot) { setTimeout(hzDsLoad, 4000); return; }
+  var off = null, done = false, stop = function () { if (off) { try { off(); } catch (e) {} off = null; } };
+  off = ref.onSnapshot(function (snap) {
+    var d = snap && snap.exists ? (snap.data() || {}) : {}, st = d.status || "";
+    if (done || !st || st === "pending") return;
+    done = true; stop(); hzDsLoad();
+    if (st === "approved") hzDsToast("The shift is yours");
+    else if (st === "denied") hzDsToast("Not taken: " + (d.decisionNote || "the shift changed"), true);
+  }, function () { stop(); hzDsLoad(); });
+  setTimeout(function () { if (!done) { done = true; stop(); hzDsLoad(); } }, 120000);
+}
+(function () {   // the other dispatcher accepting a swap / cover: reload when the server has switched the shifts
+  var ans = window.hzDsCoverAnswer;
+  if (typeof ans === "function") window.hzDsCoverAnswer = function (rid, yes) { var r = ans.apply(this, arguments); if (yes) { try { hzDsWatchTake(db.collection("dispRequests").doc(rid)); } catch (e) {} } return r; };
+})();
+</script>
 </body>
 </html>
