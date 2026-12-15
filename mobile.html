@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.484"; window.M_BUILD = BUILD;
+  var BUILD = "9.486"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -8360,8 +8360,9 @@ function mRenderTicketDetail(id, t) {
       : '<span class="m-disp-zone" style="background:rgba(255,255,255,0.06);color:' + mTicketStage(t.status).color + ';border:1px solid var(--card-border)">' + mTicketStage(t.status).icon + ' ' + mTicketStage(t.status).label + '</span>';
     var assignmentHtml = "";
     if (t.assignedTo) {
-      assignmentHtml = '<div style="font-size:0.85rem;color:var(--white)">✋ ' + mEscHtml(t.assignedTo) + '</div><div style="font-size:0.68rem;color:var(--gray)">Assigned ' + (t.assignedAt ? new Date(t.assignedAt).toLocaleString() : "") + '</div>';
-      if (t.assignedByUid === mCurrentUser.uid || isAdmin) assignmentHtml += '<button class="m-disp-btn" style="margin-top:8px;border-color:rgba(255,144,144,0.4);color:#ff9090" onclick="mUnassignTicket(\'' + id + '\')">Unassign</button>';
+      assignmentHtml = '<div style="font-size:0.85rem;color:var(--white)">' + mEscHtml(t.assignedTo) + '</div><div style="font-size:0.68rem;color:var(--gray)">Assigned ' + (t.assignedAt ? new Date(t.assignedAt).toLocaleString() : "") + '</div>';   // 14.98 (Fishel): no ✋
+      // 14.98 (Fishel: "Change the unassign button to reassign. Only then … pop up with an option of who to reassign it to"): Reassign opens the picker
+      if (t.assignedByUid === mCurrentUser.uid || isAdmin || hzTkaCan(isAdmin)) assignmentHtml += (t.category !== "erv" && t.status !== "resolved" && hzTkaCan(isAdmin) ? '<button class="m-disp-btn hz-tk-reassign" style="margin-top:8px" onclick="hzTkReassign(\'' + id + '\')">Reassign</button>' : '<button class="m-disp-btn" style="margin-top:8px;border-color:rgba(255,144,144,0.4);color:#ff9090" onclick="mUnassignTicket(\'' + id + '\')">Unassign</button>');
     var canResolve = isServiceUnit || (t.assignedByUid && mCurrentUser && t.assignedByUid === mCurrentUser.uid);
     var resolveHtml = "";
     if (canResolve && t.status !== "resolved") {
@@ -8420,7 +8421,7 @@ function mRenderTicketDetail(id, t) {
       '<button onclick="mAddComment(\'' + id + '\')" style="flex:1;min-width:0;background:rgba(var(--gold-rgb),0.15);border:1px solid rgba(var(--gold-rgb),0.4);border-radius:8px;color:var(--gold);font-family:\'Oswald\',sans-serif;font-weight:700;font-size:1.05rem;padding:16px 8px;cursor:pointer">Post Comment</button>' +
       '</div>' + '<div class="hz-tk-box hz-tk-manage"><div class="hz-tk-manage-h">Status and assignment</div>' +
         '<div class="hz-tk-srow1" style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:nowrap"><span style="color:var(--gray);font-size:0.85rem">Status:</span>' + statusControl +   // 14.0 (Sam: "put the status and save button on one line")
-        (isAdmin || ((isServiceUnit) && t.category !== "erv") ? '<button id="m-tk-save" class="hz-tk-save" onclick="mTkSave(\'' + id + '\')" disabled>💾 Save</button>' : '') + '</div>' +
+        (isAdmin || ((isServiceUnit) && t.category !== "erv") ? '<button id="m-tk-save" class="hz-tk-save" onclick="mTkSave(\'' + id + '\')" disabled>Save</button>' : '') + '</div>' +
         (isAdmin || ((isServiceUnit) && t.category !== "erv") ? '<div id="m-tk-saved" class="hz-tk-saved"></div>' : '') +
         '<div style="border-top:1px solid rgba(212,160,23,.35);padding-top:10px;margin-top:6px">' + assignmentHtml + '</div>' +
       '</div>';   // 13.91 (Sam: "replace the Mark Complete button – move the ticket Status and Assigned area down to the bottom")
@@ -18652,7 +18653,8 @@ function hzTkaHtml(id, t, isAdmin, reopen) {
   if (!t || t.category === "erv" || t.status === "resolved" || !hzTkaCan(isAdmin)) return "";
   setTimeout(function() { hzTkaLoad(function() { hzTkaFill(id, t); }); }, 0);
   // 12.372 (Sam): the phone's own picker can't be coloured, so the select is hidden and a black-and-gold list opens instead
-  return '<div class="hz-tka"><span class="hz-tka-l">Assign to</span><select id="hz-tka-sel-' + hzTkaEsc(id) + '" class="hz-tka-sel" style="display:none" tabindex="-1" aria-hidden="true"><option value="">Loading members…</option></select>'
+  // 14.98 (Fishel: "If a ticket is already assigned, it shouldn't have a drop-down menu … visible"): hidden until Reassign is tapped
+  return '<div class="hz-tka"' + (t.assignedTo || t.assignedToUid ? ' id="hz-tka-wrap-' + hzTkaEsc(id) + '" style="display:none"' : '') + '><span class="hz-tka-l">' + (t.assignedTo || t.assignedToUid ? 'Reassign to' : 'Assign to') + '</span><select id="hz-tka-sel-' + hzTkaEsc(id) + '" class="hz-tka-sel" style="display:none" tabindex="-1" aria-hidden="true"><option value="">Loading members…</option></select>'
     + '<button type="button" id="hz-tka-pick-' + hzTkaEsc(id) + '" class="hz-tka-pick" onclick="hzTkaPick(\'' + hzTkaEsc(id) + '\')"><span class="hz-tka-pv">Loading members…</span><span class="hz-tka-car">▾</span></button>'
     + '<button class="hz-tka-btn" id="hz-tka-btn-' + hzTkaEsc(id) + '"' + (t.assignedToUid ? ' style="display:none"' : '') + ' onclick="hzTkaAssign(\'' + hzTkaEsc(id) + '\',\'' + reopen + '\')">Assign</button></div>';
 }
@@ -23207,11 +23209,12 @@ function hzDsEdit(id, unlocked) {
   if (!unlocked) { hzDsEditUnlock(id); return; }   // 12.804 (Sam): the question comes the moment a shift is tapped, before the form
   HZ_DS.keepWho = s.uid ? { uid: s.uid, unit: s.unit || "", name: s.name || "" } : null;   // 12.980
   var d = hzDsYmd(s.start), rule = s.ruleId ? HZ_DS.rules[s.ruleId] : null;
-  var h = '<div class="hz-ds-note">' + hzDsDayLabel(d) + ' – ' + hzDsRange(s) + '</div>' + (rule ? hzDsScopeSeg(true, rule.id, id) + '<div class="hz-ds-note hz-ds-rinfo">🔁 Recurring: ' + hzDsEsc((rule.unit || "OPEN") + " – " + (rule.days || []).map(function(d) { return HZ_DS_DOW[d]; }).join(", ") + " " + rule.startTime + " – " + rule.endTime) + (s.edited ? ' – ✏️ this day was changed by hand' : '') + ' <small style="opacity:.5">' + hzDsEsc(id.slice(-6)) + '</small></div>' : '')   // 12.765: so a mismatch between the day and its recurring shift is visible
+  var h = '<div class="hz-ds-note">' + hzDsDayLabel(d) + ' – ' + hzDsRange(s) + '</div>' + (rule ? hzDsScopeSeg(true, rule.id, id) + '<div class="hz-ds-note hz-ds-rinfo">🔁 Recurring: ' + hzDsEsc((rule.unit || "OPEN") + " – " + (rule.days || []).map(function(d) { return HZ_DS_DOW[d]; }).join(", ") + " " + rule.startTime + " – " + rule.endTime) + (s.edited ? ' – this day was changed by hand' : '') + '</div>' : '')   /* 14.98: the small id code removed */   // 12.765: so a mismatch between the day and its recurring shift is visible
     + '<label class="hz-kb-l">Dispatcher<select id="ds-e-who">' + hzDsDispOptions(s.uid, true) + '</select></label>'
+    + '<label class="hz-kb-l">Note (optional)<input id="ds-e-note" maxlength="200" value="' + hzDsEsc(s.note || "") + '"></label>'   // 14.98 (Sam: "notes higher")
     + '<label class="hz-kb-l">Date the shift starts<input id="ds-e-date" type="date" value="' + d + '" onchange="hzDsHint(\'e\')"></label>'
     + '<div class="hz-ds-2"><label class="hz-kb-l">Start (24h)<input id="ds-e-st" value="' + hzDsHm(s.start) + '" maxlength="5" oninput="hzDsHint(\'e\')"></label><label class="hz-kb-l">End (24h)<input id="ds-e-en" value="' + hzDsHm(s.end) + '" maxlength="5" oninput="hzDsHint(\'e\')"></label></div><div class="hz-kb-note" id="ds-hint-e"></div>'
-    + '<label class="hz-kb-l">Note (optional)<input id="ds-e-note" maxlength="200" value="' + hzDsEsc(s.note || "") + '"></label>'
+    + '<div class="hz-ds-esp"></div>'   // 14.98 (Sam: "more blank space … and the next options")
     + (s.uid && HZ_DS.coord ? '<button class="hz-kb-btn hz-ds-cpbtn" onclick="hzDsCoverPartForm(\'' + id + '\')">Split the Shift</button>' : '')   // 12.952 · 14.93 (Sam: "Call this Split the shift, and remove the emoji")
     + '<div class="hz-ds-editbar">' + (s.uid ? '<button class="hz-kb-sm red" onclick="hzDsMakeOpen(\'' + id + '\')">Mark shift open</button>' : '')
     + '<button class="hz-kb-btn" onclick="hzDsDlgClose()">Cancel</button>'
@@ -23260,7 +23263,7 @@ function hzDsCoverPartForm(id) {
   var h = '<div class="hz-ds-note">' + hzDsDayLabel(hzDsYmd(s.start)) + ' – ' + hzDsEsc(((s.unit || "") + " " + (s.name || "")).trim()) + ' ' + hzDsRange(s) + ' (' + hzDsLen(s) + ')</div>'
     + '<label class="hz-kb-l">Who is covering<select id="ds-cp-who">' + hzDsDispOptions("", false).replace('<option value="' + s.uid + '">', '<option value="' + s.uid + '" disabled>') + '</select></label>'
     + '<div class="hz-ds-2"><label class="hz-kb-l">From (24h)<input id="ds-cp-st" value="' + hzDsHm(s.start) + '" maxlength="5" inputmode="numeric"></label><label class="hz-kb-l">To (24h)<input id="ds-cp-en" value="' + hzDsHm(s.end) + '" maxlength="5" inputmode="numeric"></label></div>'
-    + '<div class="hz-kb-bar" style="justify-content:flex-end;margin:12px 0 0"><button class="hz-kb-btn" onclick="hzDsEdit(\'' + id + '\', true)">← Back</button><button class="hz-kb-btn go hz-ds-cpsave" onclick="hzDsCoverPartSave(\'' + id + '\')">Save</button></div>';
+    + '<div class="hz-kb-bar hz-ds-cpbar" style="margin:14px 0 0"><button class="hz-kb-btn" onclick="hzDsDlgClose()">Cancel</button><button class="hz-kb-btn go hz-ds-cpsave" onclick="hzDsCoverPartSave(\'' + id + '\')">Save</button></div>';
   hzDsDlg("Split the Shift", h);
 }
 function hzDsCoverPartTime(s, hm) {   // a typed 24h time → the moment inside this shift (handles shifts that run past midnight)
@@ -25347,5 +25350,17 @@ function hzDsWatchTake(ref) {
 <style id="hz-ds-openedit-look">/* 14.95 */ html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) .hz-kb-sm.hz-ds-openedit{width:auto !important;min-width:0;padding:0 12px !important;background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;font-weight:700;font-size:.85rem}</style>
 <style id="hz-ds-cpsave-look">/* 14.96 (Sam): Split the Shift ▸ Save black with gold */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) .hz-kb-btn.go.hz-ds-cpsave{background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;box-shadow:none !important}</style>
 <style id="hz-tk-btnrow-look">/* 14.96 (Sam: "Split to right and left buttons and remove the x emoji") */.hz-tk-btnrow{display:flex;gap:10px;align-items:stretch;margin-top:10px}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) .hz-tk-btnrow>button{flex:1 1 0 !important;width:auto !important;min-width:0 !important;margin:0 !important;white-space:normal;line-height:1.2}</style>
+<style id="hz-ds-cpbar-look">/* 14.97 (Sam: "Change back to cancel. Make save the same size as cancel. Make them bigger and split across the bottom") */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) .hz-ds-cpbar{display:flex !important;gap:10px !important;justify-content:stretch !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) .hz-ds-cpbar>.hz-kb-btn{flex:1 1 0 !important;width:auto !important;min-width:0 !important;height:52px !important;margin:0 !important;font-size:1.05rem !important;font-weight:700 !important;background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;border-radius:10px !important}</style>
+<style id="hz-ds-edit-space">/* 14.98 (Sam: "More blank space … Make Split the shift bigger/taller") */.hz-ds-esp{height:14px}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) .hz-kb-btn.hz-ds-cpbtn{min-height:54px !important;height:auto !important;font-size:1.05rem !important;font-weight:700 !important;margin:4px 0 16px !important;width:100% !important}</style>
+<script>
+/* 14.98 / 9.486 (Fishel): Reassign shows the (hidden) "Reassign to" picker and opens the member list */
+function hzTkReassign(id) {
+  var w = document.getElementById("hz-tka-wrap-" + id); if (w) w.style.display = "";
+  var b = document.querySelector(".hz-tk-reassign"); if (b) b.style.display = "none";
+  try { hzTkaPick(id); } catch (e) {}
+}
+</script>
+<style id="hz-tk-reassign-look">html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) .hz-tk-reassign{background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;font-weight:700}</style>
+<style id="hz-tk-save-big">/* 14.98 (Sam: "Remove disk emoji. Make save a drop bigger.") */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) .hz-tk-srow1 .hz-tk-save{font-size:1.05rem !important;padding:12px 22px !important;min-height:48px}</style>
 </body>
 </html>
