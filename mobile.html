@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.495"; window.M_BUILD = BUILD;
+  var BUILD = "9.498"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -3421,10 +3421,12 @@ function mSettingsRender() {
       (hzNightRemCan(mCurrentUserUnit, mSettingsRender) ? line('Night shift reminder', hzNsBtn('night'), hzNightRemNote(mPrefs.nightReminder !== false) + (mPrefs.nightReminder !== false ? ' – ' + hzNsByTxt(hzNsBy('night')) : '')) : '') +
       line('Service ticket notifications', hzNsBtn('tk'), mEscHtml(hzNsTkNote())) + '') +   // 14.5 (Sam)
     // Home screen order: the mini grid shows the order; the numbered dropdowns open only when changing it
-    mSetCard('🔢 Home screen order <span class="m-set-sub">' + (mSetFlow.order ? '' : '<button class="m-set-mini" onclick="mSetFlow.order=true;mSettingsRender()">✎ Change</button>') + '</span>',
-      line('Layout', hzHomeLayoutSeg(), 'Grid view = tiles · List view = one per row') +   // 15.6 (Sam: "make it a setting in my settings gridview and listview")
+    // 15.91 (Sam: "change … home screen order to plain home screen and remove the emoji in the section header" + "next to layout a change button and order with a change button")
+    mSetCard('Home screen',
+      line('Layout', hzHomeLayoutBtn(), hzHomeLayoutNote()) +
+      line('Order', (mSetFlow.order ? '' : '<button class="' + hzNsA().btn + '" onclick="mSetFlow.order=true;mSettingsRender()">Change</button>'), 'Tiles 1–8 show on the home screen; the rest are under More') +
       (mCanDispatchNow() ? line('🚨 Show New Call tile', sw(mNewCallTileOn(), "mToggleNewCallTile()", "New Call tile"), 'Opens the New Call form') : '') +
-      mSetPreview(tiles) +
+      (mSetFlow.order ? mSetPreview(tiles) : '') +
       (!mSetFlow.order ? '' :
         '<div class="m-set-slots">' + tiles.map(function(t, i) { return '<div class="m-set-slot"><span class="m-set-num">' + (i + 1) + '</span><select class="m-disp-input" onchange="mSetSlot(' + i + ',this.value)">' + opts(t.k) + '</select></div>'; }).join("") + '</div>' +
         '<div class="m-set-row2"><button class="m-disp-btn m-set-btn primary" onclick="mSetSaveTiles();mSetFlow.order=false;mSettingsRender()">💾 Save</button><button class="m-disp-btn m-set-btn" onclick="mSetDefaultTiles()">↺ Default</button><button class="m-disp-btn m-set-btn" onclick="mSetFlow.order=false;mSetFlow.tiles=null;mSettingsRender()">Cancel</button></div>' +
@@ -25396,20 +25398,38 @@ function hzTkReassignCancel(id, reopen) {
    Saved in prefs.homeLayout ("grid" | "list", follows the member) and cached on the device so it shows at once; List = one long pill per row. */
 function hzHomeLayoutGet() {
   var p = null; try { p = (typeof setPrefs === "function" && typeof hzPrefs !== "undefined" && hzPrefs) || (typeof mPrefs !== "undefined" && mPrefs) || null; } catch (e) {}
-  if (p && (p.homeLayout === "list" || p.homeLayout === "grid")) return p.homeLayout;
-  try { return localStorage.getItem("hzHomeLayout") === "list" ? "list" : "grid"; } catch (e) { return "grid"; }
+  // 15.9 (Sam: "allow desktop to be in list view while mobile is in grid and vice versa however have the option to sync"):
+  // prefs.homeLayoutSync === true → prefs.homeLayout for both; otherwise prefs.homeLayout_desk / prefs.homeLayout_phone (older saves: homeLayout)
+  var k = "homeLayout_" + hzHomeLayoutDev();
+  if (p) { var v = p.homeLayoutSync === true ? p.homeLayout : (p[k] || p.homeLayout); if (v === "list" || v === "grid") return v; }
+  try { return localStorage.getItem("hzHomeLayout_" + hzHomeLayoutDev()) === "list" ? "list" : "grid"; } catch (e) { return "grid"; }
 }
-function hzHomeLayoutApply() { var l = hzHomeLayoutGet(); try { localStorage.setItem("hzHomeLayout", l); } catch (e) {} document.body && document.body.classList.toggle("hz-listview", l === "list"); }
+function hzHomeLayoutDev() { return typeof setRender === "function" ? "desk" : "phone"; }
+function hzHomeLayoutPrefs() { try { return (typeof setPrefs === "function" && typeof hzPrefs !== "undefined" && hzPrefs) || (typeof mPrefs !== "undefined" && mPrefs) || null; } catch (e) { return null; } }
+function hzHomeLayoutSave(k, v) {
+  var p = hzHomeLayoutPrefs(); if (p) p[k] = v;
+  var save = typeof setPrefs === "function" ? setPrefs : (typeof mSetPrefs === "function" ? mSetPrefs : null);
+  if (save) { try { Promise.resolve(save(k, v)).catch(function () {}); } catch (e) {} }
+}
+function hzHomeLayoutSync(on) {
+  var cur = hzHomeLayoutGet();
+  if (on) hzHomeLayoutSave("homeLayout", cur);
+  hzHomeLayoutSave("homeLayoutSync", !!on);
+  hzHomeLayoutApply();
+  try { if (typeof setRender === "function") setRender(); else if (typeof mSettingsRender === "function") mSettingsRender(); } catch (e) {}
+}
+function hzHomeLayoutApply() { var l = hzHomeLayoutGet(); try { localStorage.setItem("hzHomeLayout_" + hzHomeLayoutDev(), l); } catch (e) {} document.body && document.body.classList.toggle("hz-listview", l === "list"); }
 function hzHomeLayoutSeg() {
   var l = hzHomeLayoutGet(), b = function (v, t) { return '<button type="button" class="' + (l === v ? 'on' : '') + '" onclick="hzHomeLayoutSet(\'' + v + '\')">' + t + '</button>'; };
-  return '<div class="hz-kb-seg hz-hl-seg">' + b("grid", "Grid") + b("list", "List") + '</div>';
+  var p = hzHomeLayoutPrefs() || {}, on = p.homeLayoutSync === true;
+  return '<span class="hz-hl-wrap"><div class="hz-hl-seg">' + b("grid", "Grid") + b("list", "List") + '</div>'
+    + '<label class="hz-hl-sync"><input type="checkbox"' + (on ? ' checked' : '') + ' onchange="hzHomeLayoutSync(this.checked)"> Same on ' + (hzHomeLayoutDev() === "desk" ? 'phone' : 'computer') + '</label></span>';
 }
 function hzHomeLayoutSet(v) {
-  try { localStorage.setItem("hzHomeLayout", v); } catch (e) {}
-  var save = typeof setPrefs === "function" ? setPrefs : (typeof mSetPrefs === "function" ? mSetPrefs : null);
-  try { if (typeof mPrefs !== "undefined" && mPrefs) mPrefs.homeLayout = v; } catch (e) {} try { if (typeof hzPrefs !== "undefined" && hzPrefs) hzPrefs.homeLayout = v; } catch (e) {}
+  try { localStorage.setItem("hzHomeLayout_" + hzHomeLayoutDev(), v); } catch (e) {}
+  var p = hzHomeLayoutPrefs() || {};
+  if (p.homeLayoutSync === true) hzHomeLayoutSave("homeLayout", v); else hzHomeLayoutSave("homeLayout_" + hzHomeLayoutDev(), v);
   hzHomeLayoutApply();
-  if (save) { try { Promise.resolve(save("homeLayout", v)).catch(function () {}); } catch (e) {} }
   try { if (typeof setRender === "function") setRender(); else if (typeof mSettingsRender === "function") mSettingsRender(); } catch (e) {}
 }
 hzHomeLayoutApply(); setInterval(hzHomeLayoutApply, 2000);
@@ -25429,5 +25449,28 @@ html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF).hz-listvie
 </style>
 <style id="hz-ed-savebar-look">/* 15.7 (Sam: "Make Cancel and Save two equal sized centered buttons") */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) .hz-ed-savebar{display:flex !important;justify-content:center !important;gap:12px !important;margin-top:16px}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) .hz-ed-savebar>.hz-ed-btn{flex:1 1 0 !important;max-width:220px;min-height:50px !important;padding:10px 12px !important;font-size:1.05rem !important;text-align:center;justify-content:center;margin:0 !important}</style>
 <style id="hz-hl-seg-look">/* 15.8 (Sam: "fix") – Grid / List switch styled like the Maps choice */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-seg{display:inline-flex !important;border:2px solid #d4a017 !important;border-radius:10px !important;overflow:hidden;background:#000 !important;flex:0 0 auto}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-seg>button{background:#000 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;border:0 !important;border-radius:0 !important;padding:7px 16px !important;font-weight:700 !important;font-size:.95rem !important;cursor:pointer;min-width:62px;margin:0 !important;box-shadow:none !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-seg>button+button{border-left:2px solid #d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-seg>button.on{background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000 !important}</style>
+<style id="hz-hl-sync-look">/* 15.9 */.hz-hl-wrap{display:inline-flex;flex-direction:column;align-items:flex-end;gap:6px}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-sync{display:flex;align-items:center;gap:6px;font-size:.78rem;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;cursor:pointer;white-space:nowrap}.hz-hl-sync input{accent-color:#d4a017;width:16px;height:16px;margin:0}</style>
+<script>
+/* 15.91 / 9.497: Home screen ▸ Layout row = summary + Change (pop-up with Grid / List and the sync box); section headers white */
+function hzHomeLayoutNote() { var p = hzHomeLayoutPrefs() || {}; return (hzHomeLayoutGet() === "list" ? "List view – one per row" : "Grid view – tiles") + (p.homeLayoutSync === true ? " – same on " + (hzHomeLayoutDev() === "desk" ? "phone" : "computer") : " – this " + (hzHomeLayoutDev() === "desk" ? "computer" : "phone") + " only"); }
+function hzHomeLayoutBtn() { return '<button class="' + hzNsA().btn + '" onclick="hzHomeLayoutOpen()">Change</button>'; }
+function hzHomeLayoutOpen() {
+  try { if (typeof hzKbCss === "function") hzKbCss(); if (typeof hzDsCss === "function") hzDsCss(); } catch (e) {}
+  window.HZ_HL_OPEN = true;
+  hzDsDlg("Layout", '<div class="hz-hl-dlg">' + hzHomeLayoutSeg() + '</div><div class="hz-kb-bar" style="margin:16px 0 0;justify-content:center"><button class="hz-kb-btn hz-hl-done" onclick="window.HZ_HL_OPEN=false;hzDsDlgClose()">Done</button></div>');
+}
+(function () {
+  var set = window.hzHomeLayoutSet, sync = window.hzHomeLayoutSync;
+  var again = function () { if (window.HZ_HL_OPEN && document.getElementById("hz-ds-dlg")) hzHomeLayoutOpen(); };
+  window.hzHomeLayoutSet = function () { var r = set.apply(this, arguments); again(); return r; };
+  window.hzHomeLayoutSync = function () { var r = sync.apply(this, arguments); again(); return r; };
+})();
+</script>
+<style id="hz-set-h-white">/* 15.91 (Sam: "change section headers to white") */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .m-set-h,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .set-h{color:#fff !important;-webkit-text-fill-color:#fff !important}
+.hz-hl-dlg{display:flex;justify-content:center}.hz-hl-dlg .hz-hl-wrap{align-items:center;gap:12px}
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-dlg .hz-hl-seg>button{padding:10px 26px !important;font-size:1.05rem !important}
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-done{background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;min-width:140px;min-height:46px}
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-dlg .hz-hl-sync{font-size:.9rem}</style>
+<style id="hz-nctile-sw">/* 15.92 (Sam: "change show new call tile to match the system black/yellow toggle") */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"]{background:#000 !important;border:2px solid #d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"] i{background:#d4a017 !important;box-shadow:none !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"].on{background:#d4a017 !important;border-color:#d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"].on i{background:#000 !important}</style>
 </body>
 </html>
