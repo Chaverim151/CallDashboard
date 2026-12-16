@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.498"; window.M_BUILD = BUILD;
+  var BUILD = "9.501"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -3387,7 +3387,8 @@ function mSettingsRender() {
   };
   var chg = function(kind) { return (mSetFlow[kind] && mSetFlow[kind].open) ? '' : '<button class="m-set-mini" onclick="mSetOpen(\'' + kind + '\')">✎ Edit</button>'; };
   var pwOpen = mSetFlow.pw, face = pk ? mBiometricName().replace(/^./, function(c) { return c.toUpperCase(); }) : "";
-  var sw = function(isOn, onclick, label) { return '<button class="m-sw' + (isOn ? ' on' : '') + '" role="switch" aria-checked="' + isOn + '" aria-label="' + label + '" onclick="' + onclick + '"><i></i></button>'; };
+  // 15.93 (Sam: "change toggles to match this style"): My Settings on / off switches are Off | On segmented switches, like Grid | List
+  var sw = function(isOn, onclick, label) { return '<div class="hz-hl-seg hz-sw-seg" role="group" aria-label="' + label + '"><button type="button" class="' + (isOn ? '' : 'on') + '"' + (isOn ? ' onclick="' + onclick + '"' : '') + '>Off</button><button type="button" class="' + (isOn ? 'on' : '') + '"' + (isOn ? '' : ' onclick="' + onclick + '"') + '>On</button></div>'; };
   var line = function(label, ctl, sub) { return '<div class="m-set-line"><span class="m-set-ll">' + label + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="m-set-lc">' + ctl + '</span></div>'; };
   var pwPanel = !pwOpen ? '' : '<div class="m-set-flow"><input id="m-set-pw0" class="m-disp-input" type="password" autocomplete="current-password" placeholder="Current password">' +
     (pwOpen === "pw"
@@ -3401,7 +3402,10 @@ function mSettingsRender() {
       '<div class="m-set-note m-set-1l" style="margin:-4px 0 4px" title="Only an admin can change these">' + mEscHtml(roles.join(", ") || "—") + (me.emsLevel ? " – " + mEscHtml(me.emsLevel) + (me.emsLicense ? " " + mEscHtml(me.emsLicense) : "") : "") + ' <span style="opacity:.7">(set by admin)</span></div>' +
       '<div class="m-set-kv"><span>Phone</span><b title="' + mEscHtml(me.phone || "") + '">' + mEscHtml(me.phone || "—") + '</b>' + chg("phone") + '</div>' + flow("phone") +
       '<div class="m-set-kv"><span>Email</span><b title="' + mEscHtml(me.email || (mCurrentUser && mCurrentUser.email) || "") + '">' + mEscHtml(me.email || (mCurrentUser && mCurrentUser.email) || "—") + '</b>' + chg("email") + '</div>' + flow("email") +
-      '<div class="m-set-kv" style="border:0"><span>WhatsApp</span><input id="m-set-wa" class="m-disp-input m-set-in" type="tel" inputmode="tel" placeholder="Only if different from phone" value="' + mEscHtml(me.whatsapp || "") + '"><button class="m-set-mini" onclick="mSetSaveWa()">Save</button></div>') +
+      // 15.93 (Sam: "show whatsapp number as the same number as the main account number unless user specifies an alternate whatsapp specific number")
+      (!window.HZ_WA_EDIT ? '<div class="m-set-kv" style="border:0"><span>WhatsApp</span><b>' + mEscHtml(me.whatsapp || me.phone || "—") + (me.whatsapp ? '' : ' <small class="hz-wa-same">same as phone</small>') + '</b><button class="m-set-mini" onclick="window.HZ_WA_EDIT=true;mSettingsRender()">✎ Edit</button></div>'
+        : '<div class="m-set-kv" style="border:0"><span>WhatsApp</span><input id="m-set-wa" class="m-disp-input m-set-in" type="tel" inputmode="tel" placeholder="' + mEscHtml(me.phone || "Phone") + '" value="' + mEscHtml(me.whatsapp || me.phone || "") + '"><button class="m-set-mini" onclick="mSetSaveWa()">Save</button></div>'
+        + '<div class="m-set-row2"><button class="m-disp-btn m-set-btn" onclick="document.getElementById(\'m-set-wa\').value=\'\';mSetSaveWa()">Same as phone</button><button class="m-disp-btn m-set-btn" onclick="window.HZ_WA_EDIT=false;mSettingsRender()">Cancel</button></div>')) +
     // Every switch on one card, one line each
     mSetCard('⚙️ App',
       (canTest ? line('Test Mode', sw(!!MSysTestingMode, "mToggleTestMode()", "Test Mode"), MSysTestingMode ? "ON — only you get what you trigger" : "") : '') +
@@ -3501,7 +3505,8 @@ function mSetSaveWa() {
   if (d.length === 11 && d[0] === "1") d = d.slice(1);
   if (v && d.length !== 10) { mToast("Enter a 10-digit number (or leave it empty)", true); return; }
   var val = d ? d.slice(0, 3) + "-" + d.slice(3, 6) + "-" + d.slice(6) : "";
-  db.collection("users").doc(mCurrentUser.uid).update({ whatsapp: val }).then(function() { mMe.whatsapp = val; mSettingsRender(); mToast("WhatsApp number saved"); })
+  if (val && String((mMe && mMe.phone) || "").replace(/\D/g, "").slice(-10) === d) val = "";   // 15.93: same as the phone = no separate number
+  db.collection("users").doc(mCurrentUser.uid).update({ whatsapp: val }).then(function() { mMe.whatsapp = val; window.HZ_WA_EDIT = false; mSettingsRender(); mToast("WhatsApp number saved"); })
     .catch(function(e) { mToast("Couldn't save: " + e.message, true); });
 }
 function mSetTestAlert() {
@@ -22988,7 +22993,7 @@ function hzDsDlg(title, html) {
   // 9.376 (Fishel: "going into options like this should never obscure the top page header"): the dialog starts under the page header
   // 14.93 (Sam: "Page is too high. Obscured part of the page header."): the version line under the title hangs below the header box,
   // so the dialog now starts under the lowest visible part of the header (the header and everything in it), plus a little gap
-  try { var hb = 0; document.querySelectorAll(".m-subpage-header, #hz-ds-pop .hz-ds-hdr, #hz-ds-pop .hz-tl-top").forEach(function(h) { if (h.offsetParent !== null || getComputedStyle(h).position === "fixed") { var r = h.getBoundingClientRect(); if (r.top < 200 && r.height > 0) { if (r.bottom > hb) hb = r.bottom; h.querySelectorAll("*").forEach(function(k) { var q = k.getBoundingClientRect(); if (q.height > 0 && q.top < r.bottom + 40 && q.bottom > hb) hb = q.bottom; }); } } }); if (hb > 0) d.style.top = Math.round(hb + 4) + "px"; } catch (e) {}
+  try { var hb = 0; document.querySelectorAll(".m-subpage-header, #hz-ds-pop .hz-ds-hdr, #hz-ds-pop .hz-tl-top, .page.active .inner-topbar, #hz-test-banner, .test-mode-banner").forEach(function(h) { if (h.offsetParent !== null || getComputedStyle(h).position === "fixed") { var r = h.getBoundingClientRect(); if (r.top < 200 && r.height > 0) { if (r.bottom > hb) hb = r.bottom; h.querySelectorAll("*").forEach(function(k) { var q = k.getBoundingClientRect(); if (q.height > 0 && q.top < r.bottom + 40 && q.bottom > hb) hb = q.bottom; }); } } }); if (hb > 0) d.style.top = Math.round(hb + 4) + "px"; } catch (e) {}
 }
 function hzDsDlgClose() { var d = document.getElementById("hz-ds-dlg"); if (!d) return false; d.remove(); return true; }
 function hzDsMsg(t, bad) { var m = document.getElementById("hz-ds-msg"); if (m) { m.textContent = t; m.classList.toggle("hz-ds-bad", !!(bad && t)); } }
@@ -25423,7 +25428,8 @@ function hzHomeLayoutSeg() {
   var l = hzHomeLayoutGet(), b = function (v, t) { return '<button type="button" class="' + (l === v ? 'on' : '') + '" onclick="hzHomeLayoutSet(\'' + v + '\')">' + t + '</button>'; };
   var p = hzHomeLayoutPrefs() || {}, on = p.homeLayoutSync === true;
   return '<span class="hz-hl-wrap"><div class="hz-hl-seg">' + b("grid", "Grid") + b("list", "List") + '</div>'
-    + '<label class="hz-hl-sync"><input type="checkbox"' + (on ? ' checked' : '') + ' onchange="hzHomeLayoutSync(this.checked)"> Same on ' + (hzHomeLayoutDev() === "desk" ? 'phone' : 'computer') + '</label></span>';
+    // 15.95 (Sam: "sync button in the layout setting should be a toggle (consistent with the last update)"): Off | On switch
+    + '<div class="hz-hl-sync"><span>Same on ' + (hzHomeLayoutDev() === "desk" ? 'phone' : 'computer') + '</span><div class="hz-hl-seg hz-sw-seg"><button type="button" class="' + (on ? '' : 'on') + '"' + (on ? ' onclick="hzHomeLayoutSync(false)"' : '') + '>Off</button><button type="button" class="' + (on ? 'on' : '') + '"' + (on ? '' : ' onclick="hzHomeLayoutSync(true)"') + '>On</button></div></div></span>';
 }
 function hzHomeLayoutSet(v) {
   try { localStorage.setItem("hzHomeLayout_" + hzHomeLayoutDev(), v); } catch (e) {}
@@ -25471,6 +25477,8 @@ function hzHomeLayoutOpen() {
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-dlg .hz-hl-seg>button{padding:10px 26px !important;font-size:1.05rem !important}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-done{background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;min-width:140px;min-height:46px}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-dlg .hz-hl-sync{font-size:.9rem}</style>
-<style id="hz-nctile-sw">/* 15.92 (Sam: "change show new call tile to match the system black/yellow toggle") */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"]{background:#000 !important;border:2px solid #d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"] i{background:#d4a017 !important;box-shadow:none !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"].on{background:#d4a017 !important;border-color:#d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"].on i{background:#000 !important}</style>
+<style id="hz-nctile-sw" media="not all">/* 15.92 (Sam: "change show new call tile to match the system black/yellow toggle") */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"]{background:#000 !important;border:2px solid #d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"] i{background:#d4a017 !important;box-shadow:none !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"].on{background:#d4a017 !important;border-color:#d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw.m-sw[aria-label="New Call tile"].on i{background:#000 !important}</style>
+<style id="hz-wa-same-look">/* 15.93 */.hz-wa-same{font-size:.72rem;font-weight:400;opacity:.75;margin-left:6px}</style>
+<style id="hz-hl-sync2">/* 15.95 */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-sync{gap:12px !important;font-size:.95rem !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) .hz-hl-sync .hz-hl-seg>button{padding:7px 16px !important;font-size:.9rem !important}</style>
 </body>
 </html>
