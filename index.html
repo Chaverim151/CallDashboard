@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="17.3">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="17.5">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -3587,7 +3587,7 @@ document.addEventListener("error", function (e) {
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v17.3</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v17.5</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -23594,7 +23594,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "17.3";
+var DESKTOP_VERSION = "17.5";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -40746,12 +40746,12 @@ function hzDsOpen() {
   o.innerHTML = '<div class="hz-tl-box hz-ds-box"><div class="hz-tl-top hz-ds-hdr"><button class="hz-pop-back" onclick="hzDsBackBtn()">← Back</button><div class="hz-ds-hdr-t"><b>Dispatch Schedule</b></div><span class="hz-ds-hdr-lg"></span></div><div class="hz-tl-body"><div class="hz-kb-empty">Loading…</div></div></div>';
   // 12.850 (Sam: "a lot of system hangs" — Dispatch Schedule sat on Loading…): the last copy kept on this device is drawn at once
   // and the fresh copy replaces it; if nothing has arrived after 12 s the page says so with a Try again button
-  var quick = hzDsCacheLoad(); if (quick) { try { hzDsDraw(); } catch (e) { quick = false; } }
+  var quick = hzDsCacheLoad(); if (quick) { try { HZ_DS.week = 0; hzDsNowCalc(); hzDsDraw(); } catch (e) { quick = false; } }   // 17.4: "now" worked out again before drawing the saved copy
   HZ_DS.loadN = (HZ_DS.loadN || 0) + 1; var n = HZ_DS.loadN;
   setTimeout(function() { if (HZ_DS.loadN !== n || HZ_DS.loadedN === n || quick) return; var b = document.querySelector("#hz-ds-pop .hz-tl-body"); if (b && /Loading/.test(b.textContent)) b.innerHTML = '<div class="hz-kb-empty">The schedule is taking longer than usual – the connection may be slow.<br><br><button class="hz-kb-btn" onclick="hzDsOpen()">Try again</button></div>'; }, 12000);
   hzDsLoadMe().then(hzDsLoad).then(function() { HZ_DS.loadedN = n; hzDsLiveStart(); });   // 12.958: + live refresh
 }
-var HZ_DS_KEEP = ["me", "admin", "coord", "shifts", "now", "next", "open", "mine", "myReqs", "cfg", "coverReqs", "dispatchers", "reqs", "rules", "phones"];
+var HZ_DS_KEEP = ["me", "admin", "coord", "shifts", "now", "next", "open", "mine", "pool", "myReqs", "cfg", "coverReqs", "dispatchers", "reqs", "rules", "phones"];
 function hzDsCacheKey() { var u = firebase.auth && firebase.auth().currentUser; return u ? "hzDsCache_" + u.uid : ""; }
 function hzDsCacheSave() {
   var k = hzDsCacheKey(); if (!k || HZ_DS.week) return;   // only the current week
@@ -40770,7 +40770,23 @@ function hzDsCacheLoad() {
 // when it was opened, so a screen left open (or drawn from this device's saved copy) kept showing old requests / open shifts.
 // While the schedule is open it now listens to requests and upcoming shifts and refreshes itself a moment after any change
 // (it waits while a pop-up is open, so nothing you are typing is wiped), and again whenever you come back to the window.
-function hzDsLiveStop() { (HZ_DS.liveOff || []).forEach(function(f) { try { f(); } catch (e) {} }); HZ_DS.liveOff = []; clearTimeout(HZ_DS.liveT); if (HZ_DS.liveVis) { document.removeEventListener("visibilitychange", HZ_DS.liveVis); window.removeEventListener("focus", HZ_DS.liveVis); HZ_DS.liveVis = null; } }
+// 17.4 (chief: "at 0705 I opened the schedule, it showed Lakewood from yesterday … took 45 seconds to refresh"): the copy saved on
+// this phone is drawn first for speed, but its "On call now / Next / open / my shifts" were worked out when it was saved. They are now
+// worked out again against the time right now, from every shift in that copy, before it's drawn – and every minute while it's open.
+function hzDsNowCalc() {
+  var me = HZ_DS.me || {}, now = Date.now(), seen = {}, a = [];
+  [].concat(HZ_DS.shifts || [], HZ_DS.now || [], HZ_DS.next ? [HZ_DS.next] : [], HZ_DS.open || [], HZ_DS.mine || [], HZ_DS.pool || []).forEach(function(x) {
+    if (!x || !x.id || seen[x.id] || x.cancelled) return; seen[x.id] = 1; var c = Object.assign({}, x); delete c.runEnd; a.push(c); });
+  if (!a.length) return;
+  var runEnd = function(x) { var e = x.end, n = 0, nx; while (n++ < 30 && (nx = a.filter(function(y) { return y.uid === x.uid && y.start === e; })[0])) e = nx.end; return e; };
+  HZ_DS.now = a.filter(function(x) { return x.uid && x.start <= now && x.end > now; }).map(function(x) { return Object.assign({}, x, { runEnd: runEnd(x) }); });
+  var after = HZ_DS.now.reduce(function(m, x) { return Math.max(m, x.runEnd); }, now);
+  var nx = a.filter(function(x) { return x.uid && x.start > now && x.start >= after && !HZ_DS.now.some(function(c) { return c.uid === x.uid && x.start < c.runEnd; }); }).sort(function(p, q) { return p.start - q.start; })[0] || null;
+  HZ_DS.next = nx ? Object.assign({}, nx, { runEnd: runEnd(nx) }) : null;
+  HZ_DS.open = a.filter(function(x) { return !x.uid && x.end > now && x.start < now + 30 * 86400000; }).sort(function(p, q) { return p.start - q.start; });
+  HZ_DS.mine = a.filter(function(x) { return x.uid === me.uid && x.end > now; }).sort(function(p, q) { return p.start - q.start; });
+}
+function hzDsLiveStop() { clearInterval(HZ_DS.minT); (HZ_DS.liveOff || []).forEach(function(f) { try { f(); } catch (e) {} }); HZ_DS.liveOff = []; clearTimeout(HZ_DS.liveT); if (HZ_DS.liveVis) { document.removeEventListener("visibilitychange", HZ_DS.liveVis); window.removeEventListener("focus", HZ_DS.liveVis); HZ_DS.liveVis = null; } }
 function hzDsLiveKick() {
   clearTimeout(HZ_DS.liveT);
   HZ_DS.liveT = setTimeout(function() {
@@ -40788,7 +40804,9 @@ function hzDsLiveStart() {
   qs.forEach(function(q) { var first = true;
     try { HZ_DS.liveOff.push(q.onSnapshot(function() { if (first) { first = false; return; } hzDsLiveKick(); }, function() {})); } catch (e) {} });
   var last = Date.now();
-  HZ_DS.liveVis = function() { if (document.hidden || Date.now() - last < 10000) return; last = Date.now(); hzDsLiveKick(); };
+  // 17.4: coming back to the app always fetches fresh (no 10 s wait) and redraws "now" at once; every minute while open "now" is recalculated
+  HZ_DS.liveVis = function() { if (document.hidden) return; if (!document.getElementById("hz-ds-dlg")) { try { if (!HZ_DS.week) { hzDsNowCalc(); hzDsDraw(); } } catch (e) {} } if (Date.now() - last < 3000) return; last = Date.now(); hzDsLiveKick(); };
+  clearInterval(HZ_DS.minT); HZ_DS.minT = setInterval(function() { if (!document.getElementById("hz-ds-pop")) return clearInterval(HZ_DS.minT); if (document.hidden || document.getElementById("hz-ds-dlg") || HZ_DS.week) return; try { var b = JSON.stringify((HZ_DS.now || []).map(function(x) { return x.id; })) + (HZ_DS.next && HZ_DS.next.id); hzDsNowCalc(); var a2 = JSON.stringify((HZ_DS.now || []).map(function(x) { return x.id; })) + (HZ_DS.next && HZ_DS.next.id); if (a2 !== b) hzDsDraw(); } catch (e) {} }, 60000);
   document.addEventListener("visibilitychange", HZ_DS.liveVis); window.addEventListener("focus", HZ_DS.liveVis);
 }
 function hzDsClose(fromBack) {
@@ -40824,7 +40842,7 @@ function hzDsLoad0() {
   var jobs = [
     C("dispShifts").where("start", ">=", hzDsMs(ws, "00:00") - 86400000).where("start", "<", hzDsMs(we, "00:00")).get().then(function(s) { HZ_DS.shifts = live(docs(s)).filter(function(x) { return x.end > hzDsMs(ws, "00:00") && x.start < hzDsMs(we, "00:00"); }); }),
     C("dispShifts").where("start", ">=", now - 86400000).where("start", "<=", now + 60 * 86400000).get().then(function(s) {
-      var a = live(docs(s));
+      var a = live(docs(s)); HZ_DS.pool = a;   // 17.4: kept (and saved) so "On call now" can be worked out again later
       HZ_DS.now = a.filter(function(x) { return x.uid && x.start <= now && x.end > now; });
       // 12.656 (Sam: "this is inaccurate — Robyn goes until 08:00"): back-to-back shifts of the same dispatcher count as one —
       // "until" is where the run ends, and "Next" is whoever comes after the run (not the rest of the same person's run)
@@ -43859,7 +43877,7 @@ html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #m-disp-dash .m-dash-s{font-size:.76rem !important;line-height:1.25 !important;margin-top:1px !important;white-space:nowrap !important;overflow:hidden;text-overflow:ellipsis}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #m-disp-dash .m-dash-go{font-size:1.4rem !important;flex:0 0 auto}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #m-disp-dash .m-dash-badge{min-width:26px !important;height:26px !important;font-size:.8rem !important;flex:0 0 auto}
-html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .hz-tl-item{height:53px !important;min-height:53px !important;box-sizing:border-box !important;overflow:hidden}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .hz-tl-item small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}</style>
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .hz-tl-item{height:53px !important;min-height:53px !important;box-sizing:border-box !important;overflow:hidden}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .hz-tl-item small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #m-disp-dash .hz-tone-row{margin-bottom:0 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #m-disp-dash .hz-tone-row .m-dash-row{margin-bottom:8px !important}</style>
 <script id="hz-push-tap">
 // 17.3 / 9.516: tapping a push opens what it's about. sw.js 5.21 sends {type:"PUSH_TAP", push:{…}} to an open app, or opens the
 // app with #push=<json>. The tap is kept through sign-in (sessionStorage) and routed once signed in.
