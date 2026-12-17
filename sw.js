@@ -1,4 +1,4 @@
-// Hatzolah MC — Service Worker (FCM push) — 5.20 / 12.62
+// Hatzolah MC — Service Worker (FCM push) — 5.21 / 17.3
 // Place at: chaverim151.github.io/CallDashboard/sw.js
 //
 // Every push is shown by THIS file, whether or not the app is open (5.20). Before, only Firebase's handler ran:
@@ -6,7 +6,7 @@
 // app did nothing with it. So "Test" in My Settings never showed anything, alerts that came in while the app was
 // open were lost, and iPhones count each such push as "silent" and cancel the phone's push registration after 3.
 // Our listener is added before Firebase's and stops it, so each push is shown exactly once.
-var SW_VERSION = '5.20';
+var SW_VERSION = '5.21';
 var APP_URL = 'https://chaverim151.github.io/CallDashboard/mobile.html';
 var ICON = 'https://chaverim151.github.io/CallDashboard/hz-icon-192.png';
 
@@ -30,7 +30,8 @@ self.addEventListener('push', function(e) {
     renotify: true,
     requireInteraction: isNewCall,
     vibrate: [300, 100, 300, 100, 300, 100, 300],
-    data: { callId: data.callId || '', ticketId: data.ticketId || '', url: data.url || APP_URL }
+    // 5.21: keep what the push is about (title, words, tag) so a tap can open it – tickets, calls, shifts, bag checks, education…
+    data: { callId: data.callId || '', ticketId: data.ticketId || '', url: data.url || APP_URL, tag: tag, title: title, body: body }
   });
   var tone = !isCallNotif ? null : clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(cls) {
     cls.forEach(function(c) { c.postMessage({ type: 'PLAY_TONE', isTest: isTest }); });
@@ -43,17 +44,19 @@ self.addEventListener('notificationclick', function(e) {
   e.notification.close();
   var d = e.notification.data || {};
   var url = d.url || APP_URL;
+  var tap = { callId: d.callId || '', ticketId: d.ticketId || '', url: d.url || '', tag: d.tag || e.notification.tag || '', title: d.title || e.notification.title || '', body: d.body || e.notification.body || '' };
   e.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(cls) {
       for (var i = 0; i < cls.length; i++) {
         var c = cls[i];
         if (c.url.indexOf('chaverim151.github.io/CallDashboard') === -1) continue;
         if (/\/(protocols|guide|loc)\.html/.test(c.url)) continue;   // other pages of the site, not the app
-        if (d.callId) c.postMessage({ type: 'NEW_CALL', callId: d.callId });
-        if (d.ticketId) c.postMessage({ type: 'OPEN_TICKET', ticketId: d.ticketId });
+        // 5.21 (Sam: "tapping a push should take me to the source – globally"): the app opens what the push is about
+        c.postMessage({ type: 'PUSH_TAP', push: tap });
         return c.focus();
       }
-      return clients.openWindow(url);
+      // App not open: open it with the push in the link; it is opened once the member is signed in
+      return clients.openWindow(url.split('#')[0] + '#push=' + encodeURIComponent(JSON.stringify(tap)));
     })
   );
 });

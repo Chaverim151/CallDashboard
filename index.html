@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="17.2">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="17.3">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -3587,7 +3587,7 @@ document.addEventListener("error", function (e) {
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v17.2</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v17.3</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -23594,7 +23594,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "17.2";
+var DESKTOP_VERSION = "17.3";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -43071,9 +43071,16 @@ function hzFuelDraw(r) {
   window.hzBellGo = function (i) {
     var it = items[i]; if (!it) return;
     if (it.upd || (it.os && /^hatzolah-update/.test(String(it.os.tag || "")))) { try { if (it.os) it.os.close(); } catch (e) {} if (window.hzUpdApply) return window.hzUpdApply(); return location.reload(); }   /* 12.975 */
-    var d = dataOf(it), txt = (it.title + " " + it.body), low = txt.toLowerCase(), num = (txt.match(/#(\d{1,6})\b/) || [])[1] || "";
+    var d = dataOf(it), txt = (it.title + " " + it.body);
     dismissItem(it); open = false; build();
+    route(d, txt);
+  };
+  // 17.3 (Sam: "when I tap a push notification it should take me to the source – a ticket, scheduling, all that stuff, globally"):
+  // the same routing is used for a tap on the phone's own push notification (sw.js 5.21 sends PUSH_TAP, or opens the app with #push=…)
+  function route(d, txt) {
+    var low = String(txt || "").toLowerCase(), num = (String(txt || "").match(/#(\d{1,6})\b/) || [])[1] || "";
     try {
+      if (d.callId && typeof mOpenDispatchCall !== "function" && typeof selectDDCall === "function") { if (typeof openDispatchConsole === "function") openDispatchConsole(); return setTimeout(function () { selectDDCall(d.callId); }, 300); }   /* desktop */
       if (d.ticketId) return goTicket(d.ticketId);
       if (d.callId && typeof mOpenDispatchCall === "function") return mOpenDispatchCall(d.callId);
       if (/dsched/.test(d.hash) || /🗓|dispatch shift|shift|rockstars|cover|trade/.test(low)) return typeof hzDsOpen === "function" && hzDsOpen();
@@ -43084,6 +43091,12 @@ function hzFuelDraw(r) {
       if (/ticket|service request|🎫|✋/.test(low) || /^ticket-/.test(d.tag)) return goTicket("", num);
       if (/call|unit assigned|rig assigned|respond to the rig|📟|🚨/.test(low)) return goPage("home");
     } catch (e) { console.warn("hzBellGo", e); }
+  }
+  window.hzPushRoute = function (p) {
+    p = p || {};
+    if (/^hatzolah-update/.test(String(p.tag || "")) && !p.callId && !/call/i.test(String(p.title || ""))) return;   /* plain app update notice */
+    var url = String(p.url || ""), h = (url.split("#")[1] || ""), tm = h.match(/(?:^|&)ticket=([A-Za-z0-9_-]+)/), cm = h.match(/(?:^|&)call=([A-Za-z0-9_-]+)/);
+    route({ ticketId: p.ticketId || (tm && tm[1]) || "", callId: p.callId || (cm && cm[1]) || "", hash: h, tag: String(p.tag || "") }, (p.title || "") + " " + (p.body || ""));
   };
   window.hzBellRefresh = function () { refreshOs(); };
   window.hzBellTest = function (doc, os) { userDoc = doc; osList = os || []; build(); };   // for testing
@@ -43847,5 +43860,27 @@ html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #m-disp-dash .m-dash-go{font-size:1.4rem !important;flex:0 0 auto}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #m-disp-dash .m-dash-badge{min-width:26px !important;height:26px !important;font-size:.8rem !important;flex:0 0 auto}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .hz-tl-item{height:53px !important;min-height:53px !important;box-sizing:border-box !important;overflow:hidden}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .hz-tl-item small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}</style>
+<script id="hz-push-tap">
+// 17.3 / 9.516: tapping a push opens what it's about. sw.js 5.21 sends {type:"PUSH_TAP", push:{…}} to an open app, or opens the
+// app with #push=<json>. The tap is kept through sign-in (sessionStorage) and routed once signed in.
+(function () {
+  function signedIn() { try { return !!((typeof mCurrentUser !== "undefined" && mCurrentUser) || (typeof currentUser !== "undefined" && currentUser)); } catch (e) { return false; } }
+  function go(p) {
+    var tries = 0, t = setInterval(function () {
+      tries++;
+      if (signedIn() && typeof window.hzPushRoute === "function") { clearInterval(t); try { sessionStorage.removeItem("hzPushTap"); } catch (e) {} setTimeout(function () { window.hzPushRoute(p); }, 600); }
+      else if (tries > 240) clearInterval(t);   /* 2 minutes to sign in */
+    }, 500);
+  }
+  window.hzPushTapGo = go;
+  try {
+    var m = (location.hash || "").match(/[#&]push=([^&]+)/);
+    if (m) { sessionStorage.setItem("hzPushTap", decodeURIComponent(m[1])); history.replaceState(history.state, "", location.pathname + location.search); }
+    var saved = sessionStorage.getItem("hzPushTap");
+    if (saved) go(JSON.parse(saved));
+  } catch (e) {}
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", function (e) { if (e.data && e.data.type === "PUSH_TAP") go(e.data.push || {}); });
+})();
+</script>
 </body>
 </html>
