@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.518"; window.M_BUILD = BUILD;
+  var BUILD = "9.519"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -7731,8 +7731,22 @@ function mSetTicketTab(status, btn) {
   btn.classList.add("active"); btn.style.borderColor = "var(--gold)"; btn.style.color = "var(--gold)";
   mRenderTickets();
 }
+// 17.6 (Sam: "the tickets take too long to load"): the list was blank on "Loading…" until every request had come from the
+// server. The last list is now kept on this device (without logs / photos – the ticket page reads its own fresh copy) and
+// shown at once; the fresh list replaces it when it arrives.
+function hzTkCacheKey() { try { var u = firebase.auth().currentUser; return u ? "hzTkCache_" + u.uid : ""; } catch (e) { return ""; } }
+function hzTkCacheSave(list) {
+  var k = hzTkCacheKey(); if (!k) return;
+  try { localStorage.setItem(k, JSON.stringify({ at: Date.now(), list: (list || []).map(function(t) { var c = {}; Object.keys(t).forEach(function(f) { if (f !== "history" && f !== "activity" && f !== "photos" && f !== "comments") c[f] = t[f]; }); return c; }) })); } catch (e) {}
+}
+function hzTkCacheLoad() {
+  var k = hzTkCacheKey(); if (!k) return null;
+  try { var c = JSON.parse(localStorage.getItem(k) || "null"); return c && c.list && c.list.length && Date.now() - (c.at || 0) < 14 * 864e5 ? c.list : null; } catch (e) { return null; }
+}
 function mLoadTickets() {
   document.getElementById("m-tickets-list").innerHTML = '<div style="color:var(--gray);font-size:0.82rem;padding:20px 0;text-align:center">Loading service requests…</div>';
+  var _hzc = (mAllTickets && mAllTickets.length) ? null : hzTkCacheLoad(); if (_hzc) mAllTickets = _hzc.map(function(t) { return hzTkFixStatus(t); });   // 17.6: last list shown at once
+  if (mAllTickets && mAllTickets.length) { try { mRenderTickets(); } catch (e) {} }
   db.collection("tickets").get().then(function(snap) {
     mAllTickets = [];
     snap.forEach(function(d) { mAllTickets.push(hzTkFixStatus(Object.assign({ id: d.id }, d.data()))); });
@@ -7741,7 +7755,7 @@ function mLoadTickets() {
       var po = (M_PRIORITY_ORDER[a.priority] != null ? M_PRIORITY_ORDER[a.priority] : 2) - (M_PRIORITY_ORDER[b.priority] != null ? M_PRIORITY_ORDER[b.priority] : 2);
       return po !== 0 ? po : (b.createdAt || "").localeCompare(a.createdAt || "");
     });
-    mRenderTickets();
+    mRenderTickets(); hzTkCacheSave(mAllTickets);   // 17.6
   }).catch(function(e) { document.getElementById("m-tickets-list").innerHTML = '<div style="color:#ff9090;font-size:0.82rem;padding:20px 0;text-align:center">Error: ' + e.message + '</div>'; });
 }
 function mRenderTickets() {
