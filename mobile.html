@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.523"; window.M_BUILD = BUILD;
+  var BUILD = "9.524"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -8301,8 +8301,13 @@ function mSubmitTicket() {
   if (!title) { msg.style.color = "#ff9090"; msg.textContent = "Please enter a title."; return; }
   if (mTkType === "feature") { title = "[" + mTkFtApp + "] " + title; details = "App: " + mTkFtApp + (details ? "\n\n" + details : ""); }   // 9.376: which app the idea is for
   btn.disabled = true; btn.textContent = "Submitting…";
-  db.collection("users").doc(mCurrentUser.uid).get().then(function(snap) {
-    var d = snap.data();
+  // 18.2 (chief: "it hung endlessly on Submitting… and would only let me cancel"): every server step now has a time limit, the
+  // ticket id is made on the phone first (so trying again never makes a second ticket), and photos upload after it is saved.
+  var _tko = function(p, ms, fb) { return Promise.race([p, new Promise(function(res, rej) { setTimeout(function() { fb === undefined ? rej(new Error("No answer from the server – check your signal and tap Submit again.")) : res(fb); }, ms); })]); };
+  window.mTkPendingId = window.mTkPendingId || db.collection("tickets").doc().id;
+  var _tkId = window.mTkPendingId;
+  _tko(db.collection("users").doc(mCurrentUser.uid).get().then(function(s) { return s.data() || {}; }), 8000, (typeof mMe !== "undefined" && mMe) || {}).then(function(d) {
+    d = d || {};
     var submittedBy = ((d.unit||"") + " " + (d.firstName||"") + " " + (d.lastName||"")).trim();
     var acceptToken = hzRandomToken(16);                     // 128-bit, URL-safe
     var isIT = mTkType === "it";
@@ -8313,11 +8318,13 @@ function mSubmitTicket() {
                  browser: (document.getElementById("m-tk-browser")||{}).value || dd.browser, appVersion: (document.getElementById("m-tk-app-version")||{}).value || "",
                  page: (document.getElementById("m-tk-page")||{}).value || "", screen: dd.screen, installed: dd.installed, userAgent: dd.userAgent };
     }
-    return mNextTicketNumber().then(function(num) { return db.collection("tickets").add({ number: num || null, title: title, details: details, category: isIT ? "it" : mTkType === "feature" ? "feature" : rs ? "restock" : "general", itInfo: null /* 13.9 (Sam): "remove the device info that is auto-generated" */, restockItems: rs ? rs.items : null, restockList: rs ? rs.list : null, notifyOnly: isIT ? M_IT_TICKET_UNITS.slice() : null, unit: unit, priority: priority, status: "open", submittedBy: submittedBy, submittedByUid: mCurrentUser.uid, acceptToken: acceptToken, createdAt: new Date().toISOString() }).then(function(ref) {
+    return _tko(mNextTicketNumber(), 8000, null).then(function(num) { return _tko(db.collection("tickets").doc(_tkId).set({ number: num || null, title: title, details: details, category: isIT ? "it" : mTkType === "feature" ? "feature" : rs ? "restock" : "general", itInfo: null /* 13.9 (Sam): "remove the device info that is auto-generated" */, restockItems: rs ? rs.items : null, restockList: rs ? rs.list : null, notifyOnly: isIT ? M_IT_TICKET_UNITS.slice() : null, unit: unit, priority: priority, status: "open", submittedBy: submittedBy, submittedByUid: mCurrentUser.uid, acceptToken: acceptToken, createdAt: new Date().toISOString() }).then(function() { return db.collection("tickets").doc(_tkId); }), 25000).then(function(ref) {
+      window.mTkPendingId = null;
       // notifications (push + SMS fallback) are sent server-side by the onTicketCreated Cloud Function
       if (mPendingTicketFiles.length) {
         mToast("Uploading photos…");
-        return mUploadTicketPhotos(ref.id, mPendingTicketFiles).then(function(){ mPendingTicketFiles = []; }).catch(function(e){ mToast("Ticket saved, but photos failed: " + e.message, true); });
+        var _files = mPendingTicketFiles; mPendingTicketFiles = [];   // 18.2: uploads carry on after the ticket is saved
+        mUploadTicketPhotos(ref.id, _files).then(function(){ mToast("Photos added to the ticket"); }).catch(function(e){ mToast("Ticket saved, but photos failed: " + e.message, true); });
       }
     }); });
   }).then(function() {
