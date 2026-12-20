@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.526"; window.M_BUILD = BUILD;
+  var BUILD = "9.527"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -21133,7 +21133,7 @@ var HZ_EQ_RIG_TXT = [
 ].join("\n");
 // Sam's list of things that have an expiration date (numbered when there is more than one of them)
 var HZ_EQ_PERISH = ["AED Pads", "Albuterol-1", "Albuterol-2", "Aspirin", "Burn-Gel", "Epi-Pen - Adult", "Epi-Pen - PED", "Glucometer Test Strips", "Narcan",
-  "Nebulizer Saline-1", "Nebulizer Saline-2", "Oral Glucose-1", "Oral Glucose-2", "Quick-Clot", "Saline Flush-1", "Saline Flush-2"];
+  "Nebulizer Saline-1", "Nebulizer Saline-2", "Oral Glucose-1", "Oral Glucose-2", "Quick-Clot", "Saline Flush-1", "Saline Flush-2", "OB Kit", "Chest Seal"];   // 18.5 (Sam): OB kits and chest seals expire
 // "## Section" / "Item (qty)" / "? Question" → [{ name, items [{ n, q }], checks [q] }]
 function hzEqParse(txt) {
   var out = [], cur = null;
@@ -21547,7 +21547,25 @@ function hzEqKitWarn(si, ii) {
 }
 // 17.8 (Sam: "here I select All present, but this never gets filled in" – the section's Yes/No questions stayed blank, "5 left"):
 // All present now also answers Yes to that section's questions that haven't been answered (an answered No is left alone).
-function hzEqAllPresent(si) { var f = HZ_EQ.form, s = f.list[si]; s.items.forEach(function(it, ii) { f.items[si + "|" + ii] = true; }); f.ans = f.ans || {}; (s.checks || []).forEach(function(q, qi) { var k = si + "|" + qi; if (!f.ans[k]) f.ans[k] = "yes"; }); hzEqDraw(); }
+// 18.5 (Sam: "if I search NRB and tap All present, it should only make the adult and pediatric NRBs present, not the whole O2 section"):
+// while a search is typed, All present marks only the items (and answers only the questions) the search shows.
+function hzEqQHit(text, secName) {
+  var q = String((window.HZ_EQ && HZ_EQ.q) || "").toLowerCase().replace(/\s+/g, " ").trim(); if (!q) return true;
+  var w = q.split(" "), has = function(t) { t = String(t || "").toLowerCase(); return w.every(function(x) { return t.indexOf(x) !== -1; }); };
+  return has(secName) || has(text);
+}
+// 18.5 (Sam: "if I tap All present again, it should clear all of them to blank"): when every item it covers is already Present, a second
+// tap clears those items and the Yes answers back to blank (a No stays).
+function hzEqAllPresent(si) {
+  var f = HZ_EQ.form, s = f.list[si]; f.ans = f.ans || {};
+  var ik = [], qk = [];
+  s.items.forEach(function(it, ii) { if (hzEqQHit(it.n, s.name)) ik.push(si + "|" + ii); });
+  (s.checks || []).forEach(function(q, qi) { if (hzEqQHit(q, s.name)) qk.push(si + "|" + qi); });
+  var allOn = ik.length && ik.every(function(k) { return f.items[k] === true; });
+  if (allOn) { ik.forEach(function(k) { delete f.items[k]; }); qk.forEach(function(k) { if (f.ans[k] === "yes") delete f.ans[k]; }); }
+  else { ik.forEach(function(k) { f.items[k] = true; }); qk.forEach(function(k) { if (!f.ans[k]) f.ans[k] = "yes"; }); }
+  hzEqDraw();
+}
 // 12.991 (Sam: "in rig checks, every time I entered a date I'd click the month and it would put in a random date … then go back and forth"):
 // the browser reports a change as soon as the month, day and year boxes make ANY valid date (e.g. the moment the month is typed into a date
 // that already had a day and year, or a 1-digit year), and every change used to redraw the whole form – which threw away the box you were
@@ -25795,7 +25813,7 @@ html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .hz-ds-hdr .hz-ds-hdr-t b{white-space:normal !important;overflow-wrap:normal !important;word-break:normal !important;line-height:.98 !important}
 </style>
 <style id="hz-eq-search-css">/* 18.4 / 9.526 */
-html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #hz-eq-q-wrap{position:sticky;top:0;z-index:5;background:#000;padding:8px 0 10px;margin:0 0 6px}
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #hz-eq-q-wrap{position:relative;z-index:5;background:#000;padding:10px 14px;margin:0;flex:0 0 auto;border-bottom:1px solid rgba(212,160,23,.35)}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #hz-eq-q{width:100%;box-sizing:border-box;background:#000 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;border:1.5px solid #d4a017 !important;border-radius:10px !important;padding:11px 40px 11px 14px !important;font-size:16px !important}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #hz-eq-q::placeholder{color:rgba(212,160,23,.6)}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #hz-eq-q-x{position:absolute;right:8px;top:50%;transform:translateY(-35%);background:none !important;border:0 !important;color:#d4a017 !important;font-size:1.2rem;padding:4px 8px;display:none}
@@ -25830,10 +25848,13 @@ html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):
   function inject() {
     var pop = document.getElementById("hz-eq-pop"); if (!pop || !window.HZ_EQ) return;
     if (!HZ_EQ.form) { HZ_EQ.q = ""; return; }
-    var first = pop.querySelector(".hz-eq-sec"); if (!first || document.getElementById("hz-eq-q")) { hzEqQApply(); return; }
+    var first = pop.querySelector(".hz-eq-sec"), old = document.getElementById("hz-eq-q-wrap");
+    if (!first) { if (old) old.remove(); return; }   // 18.5: only while the checklist shows
+    if (old) { hzEqQApply(); return; }
     var w = document.createElement("div"); w.id = "hz-eq-q-wrap";
     w.innerHTML = '<div style="position:relative"><input id="hz-eq-q" type="text" placeholder="Search items" autocomplete="off" enterkeyhint="search" oninput="hzEqQSet(this.value)"><button type="button" id="hz-eq-q-x" aria-label="Clear search" onclick="hzEqQClear()">×</button></div><div id="hz-eq-q-none">No items match.</div>';
-    first.parentNode.insertBefore(w, first);
+    // 18.5 (Sam: "Search items should be pinned to the top"): the box sits between the header and the scrolling list, so it never scrolls away
+    var body = pop.querySelector(".hz-tl-body"); if (body && body.parentNode) body.parentNode.insertBefore(w, body); else first.parentNode.insertBefore(w, first);
     var inp = w.querySelector("input"); inp.value = HZ_EQ.q || "";
     hzEqQApply();
   }
