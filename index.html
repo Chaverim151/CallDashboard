@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="19.5">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="19.6">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -3587,7 +3587,7 @@ document.addEventListener("error", function (e) {
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v19.5</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v19.6</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -11059,6 +11059,7 @@ function setRender() {
       line('Also send me messages by', hzNsBtn('chan'), hzNotifyNote(nf, hzMe)) +
       (nf.wa && window.HZ_WA_ON === true ? line('WhatsApp number', hzNsBtn('wa'), 'WhatsApp to ' + orgEsc(hzMe.whatsapp || hzMe.phone || '') + (hzMe.whatsapp ? '' : ' (your phone) — set a different WhatsApp number above if needed') + ' – if WhatsApp fails you get a text') : '') +
       line('Education reminders', hzNsBtn('edu'), nf.edu !== false ? 'On – ' + hzNsByTxt(hzNsBy('edu')) : 'Off') +
+      line('Expiration reminders', hzNsBtn('equip'), nf.equipExp !== false ? 'On – ' + hzNsByTxt(hzNsBy('equip')) : 'Off') +   // 19.6 (Sam)
       (setRcCan() ? (function() { var rc = hzPrefs.rollCallSms || {}, on = rc.on === true, hrs = Math.max(1, Math.min(24, +rc.hours || 2));   // 12.250 (Sam)
         return line('Erev Shabbos roll call text', hzNsBtn('roll'), on ? hrs + ' h before candle lighting – ' + hzNsByTxt(hzNsBy('roll')) : 'Off'); })() : '') +
       (typeof hzDsMyRemCan === "function" && hzDsMyRemCan(roles) ? (hzDsCfgLoad(setRender), line('Dispatch shift reminders', '<button class="set-mini" onclick="hzDsMyRemForm()">Change</button>', orgEsc(hzDsMyRemNote()))) : '') +   // 12.625
@@ -11213,9 +11214,9 @@ function setRollCall(on, hours) {
 // The server (callWorker) sends every text by these choices: no Text and no WhatsApp = no texts; Email = an email copy too.
 function hzNotifyGet(pr) {
   pr = pr || {}; var n = pr.notify;
-  if (n && typeof n === "object") return { text: n.text !== false, wa: n.wa === true, email: n.email === true, edu: n.edu !== false };
+  if (n && typeof n === "object") return { text: n.text !== false, wa: n.wa === true, email: n.email === true, edu: n.edu !== false, equipExp: n.equipExp !== false };   // 19.6: + Expiration reminders
   var via = pr.notifyVia || "sms";
-  return { text: via !== "wa", wa: via === "wa" || via === "both", email: false, edu: true };
+  return { text: via !== "wa", wa: via === "wa" || via === "both", email: false, edu: true, equipExp: true };
 }
 function hzNotifyNote(nf, me) {
   var a = []; if (nf.text) a.push("text"); if (nf.wa && window.HZ_WA_ON === true) a.push("WhatsApp"); if (nf.email) a.push("email" + (me && me.email ? " (" + me.email + ")" : ""));
@@ -23618,7 +23619,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "19.5";
+var DESKTOP_VERSION = "19.6";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -39611,13 +39612,12 @@ function hzEqPickHtml() {
   var myRigs = mine.filter(function(t) { return t.kind === "rig"; });
   var comm = mine.filter(function(t) { return t.kind === "bag" && !t.unit && t.resp && t.resp.indexOf(me) !== -1; });   // 12.808
   var vbags = mine.filter(function(t) { return t.kind === "bag" && personal.indexOf(t) === -1 && comm.indexOf(t) === -1; });
-  var h = '<div class="hz-eq-note">Pick what you are checking. Mark every item <b>Present</b> or <b>Missing</b> — missing items go on the restock list of whoever restocks that bag or rig.</div>';
+  var h = '<div class="hz-eq-note hz-eq-note-gold">Below are the bags that are assigned to you, and that you are responsible for maintaining. Anything that you mark as missing will go on your restock list.</div>';   // 19.6 (Sam)
   // 12.809 (Sam: "once I assign a shul bag to that individual it should show up alongside his personal bags")
   var yours = personal.concat(comm);
   if (yours.length || hzEqIsResp(HZ_EQ.me)) h += '<div class="hz-eq-h">Your bag' + (yours.length > 1 ? 's' : '') + '</div>' + (yours.length ? yours.map(hzEqTargetRow).join("") : '<div class="hz-eq-empty">No personal jump bag is assigned to you yet — an admin assigns it in Admin ▸ Equipment Check.</div>');
   if (myRigs.length) h += '<div class="hz-eq-h">Your ambulance' + (myRigs.length > 1 ? 's' : '') + '</div>' + myRigs.map(hzEqTargetRow).join("");
   if (vbags.length) h += '<div class="hz-eq-h">Bags in your vehicle' + (hzEqMyVehIds().length > 1 ? 's' : '') + '</div>' + vbags.map(hzEqTargetRow).join("");
-  if (!myRigs.length && !vbags.length && !hzEqIsLogRole()) h += '<div class="hz-eq-note" style="opacity:.75">You are not assigned to a vehicle. An admin adds you to one in Admin ▸ Equipment Check ▸ Vehicles &amp; units.</div>';
   // 12.676 (Sam: "if I'm Logistics then equipment assigned to Logistics should show"): ambulances, bags in ambulances and unassigned bags
   if (hzEqIsLogRole()) {
     var logi = T.filter(function(t) { return mine.indexOf(t) === -1 && !(t.kind === "bag" && t.unit) && t.owners.indexOf("logistics") !== -1; });
@@ -39625,7 +39625,6 @@ function hzEqPickHtml() {
     if (lr.length) h += '<div class="hz-eq-h">Logistics – ambulances</div>' + lr.map(hzEqTargetRow).join("");
     if (lb.length) h += '<div class="hz-eq-h">Logistics – bags</div>' + lb.map(hzEqTargetRow).join("");
   }
-  if (hzEqIsAdmin()) h += '<div class="hz-eq-note" style="opacity:.75;margin-top:12px">Everything else — every bag and ambulance, everyone\'s restock list and expiration dates — is in Admin ▸ Equipment Check ▸ 📊 All equipment.</div>';
   if (all) {   // Logistics and admins: everything else too
     var rigs = T.filter(function(t) { return t.kind === "rig" && mine.indexOf(t) === -1; }), other = T.filter(function(t) { return t.kind === "bag" && !t.unit && mine.indexOf(t) === -1; });   // 12.671 (Sam): other members' personal bags are never listed — only the member does his own
     if (rigs.length) h += '<div class="hz-eq-h">All ambulances</div>' + rigs.map(hzEqTargetRow).join("");
@@ -39662,7 +39661,7 @@ function hzEqNa(pi) { var f = HZ_EQ.form, n = Object.keys(f.perish)[pi]; if (n =
 function hzEqExpBad() { var f = HZ_EQ.form; return f ? Object.keys(f.perish).filter(function(n) { if (f.na && f.na[n]) return false; var c = hzEqStatus(f.perish[n]).cls; return c === "bad" || c === "none"; }).length : 0; }
 function hzEqExpFormHtml() {
   var f = HZ_EQ.form, t = f.t, pl = Object.keys(f.perish);
-  var h = f.medPop ? '<div class="hz-eq-note hz-eq-note-gold">Manually enter the new date, or click the 📷 to take a photo of the expiration date and have it auto-populate.</div><div class="hz-eq-sec">' : '<div class="hz-eq-note">The expiration date of each medication and expiring item in <b>' + hzEqEsc(t.id) + '</b>. Type it, or tap 📷 and take a clear picture of the date — Gemini reads it for you. Reminders go to <b>' + hzEqEsc(hzEqOwnerTxt(t.owners)) + '</b> before anything expires.</div><div class="hz-eq-sec">';
+  var h = f.medPop ? '<div class="hz-eq-note hz-eq-note-gold">Manually enter the new date, or click the 📷 to take a photo of the expiration date and have it auto-populate.</div><div class="hz-eq-sec">' : '<div class="hz-eq-note hz-eq-note-gold">Manually enter the new date, or click the 📷 to take a photo of the expiration date and have it auto-populate.</div><div class="hz-eq-sec">';
   pl.forEach(function(n, pi) {
     if (f.medPop && f.medOnly && f.medOnly.indexOf(n) === -1) return;   // 12.826: the pop-up shows only that item's entries
     var st = hzEqStatus(f.perish[n]), na = !!(f.na && f.na[n]);
@@ -39869,7 +39868,7 @@ function hzEqSaveDates() {
 function hzEqRestockHtml() {
   var all = HZ_EQ.restock.slice(), canAll = false;   // 12.675: everyone's list → Admin ▸ Equipment Check ▸ 📊 All equipment
   var list = HZ_EQ.allRestock && canAll ? all : all.filter(function(r) { return hzEqRelevant(r.target, hzEqRsOwners(r)); });
-  var h = '<div class="hz-eq-note">Items found missing in your equipment. Restock them, then tap <b>Restocked</b>. If the storage room is out of it, tap <b>📦 Out of stock in storage room</b> — that sends a restock request for the storage room. Each member restocks his own bag; ambulances are restocked by Logistics.</div>';
+  var h = '<div class="hz-eq-note">Items marked <b>missing</b> in your bag check appear here. Once you restock the item, select <b>Restocked</b>.<br><br>If the storage room is out of the item, select <b>Out of stock in storage room</b> to generate a restock request to the <b>Logistics</b> team.</div>';   // 19.6 (Sam)
   if (canAll) h += '<div class="hz-eq-bar"><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? '' : ' gold') + '" onclick="HZ_EQ.allRestock=false;hzEqDraw()">Mine</button><button class="hz-eq-btn sm' + (HZ_EQ.allRestock ? ' gold' : '') + '" onclick="HZ_EQ.allRestock=true;hzEqDraw()">Everyone\'s</button></div>';
   if (!list.length) return h + '<div class="hz-kb-empty">Nothing to restock. 👍</div>';
   var by = {}; list.forEach(function(r) { (by[r.target] = by[r.target] || []).push(r); });
@@ -43399,13 +43398,14 @@ function hzNsA() {   // the two apps name things differently
 }
 function hzNsBtn(k) { return '<button class="' + hzNsA().btn + '" onclick="hzNsOpen(\'' + k + '\')">Change</button>'; }
 function hzNsEsc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-var HZ_NS_T = { push: "Push notifications", chan: "Also send me messages by", wa: "WhatsApp number", edu: "Education reminders", roll: "Erev Shabbos roll call text", night: "Night shift reminder" };
+var HZ_NS_T = { push: "Push notifications", chan: "Also send me messages by", wa: "WhatsApp number", edu: "Education reminders", equip: "Expiration reminders", roll: "Erev Shabbos roll call text", night: "Night shift reminder" };
 function hzNsDefBy(k) {   // what a reminder does today when the member hasn't picked its own delivery
   var nf = hzNotifyGet(hzNsA().prefs());
   if (k === "edu") return { push: true, text: nf.text, wa: nf.wa, email: nf.email };
   if (k === "roll") return { push: false, text: nf.text, wa: nf.wa, email: nf.email };
   if (k === "dsrem") { var r = typeof hzDsMyRem === "function" ? hzDsMyRem() : {}; return { push: r.push !== false, text: !!r.text, wa: false, email: false }; }
-  if (k === "tk") return { push: true, text: false, wa: false, email: false };   // 14.6: ticket notices default to Push (as they arrive today)
+  if (k === "tk") return { push: true, text: false, wa: false, email: false };
+  if (k === "equip") return { push: true, text: true, wa: false, email: false };   // 19.6: how expiration reminders arrive today (push + text)   // 14.6: ticket notices default to Push (as they arrive today)
   return { push: true, text: nf.text, wa: nf.wa, email: nf.email };
 }
 function hzNsBy(k) { var b = (hzNsA().prefs().notifyBy || {})[k]; return b && typeof b === "object" ? { push: b.push === true, text: b.text === true, wa: b.wa === true, email: b.email === true } : hzNsDefBy(k); }
@@ -43419,6 +43419,7 @@ function hzNsOpen(k) {
   var A = hzNsA(), p = A.prefs(), nf = hzNotifyGet(p);
   HZ_NS.k = k;
   if (k === "edu") HZ_NS.v = { on: nf.edu !== false, by: hzNsBy("edu") };
+  else if (k === "equip") HZ_NS.v = { on: nf.equipExp !== false, by: hzNsBy("equip") };
   else if (k === "roll") { var rc = p.rollCallSms || {}; HZ_NS.v = { on: rc.on === true, hours: Math.max(1, Math.min(24, +rc.hours || 2)), by: hzNsBy("roll") }; }
   else if (k === "night") HZ_NS.v = { on: p.nightReminder !== false, by: hzNsBy("night") };
   else if (k === "chan") HZ_NS.v = { text: nf.text, wa: nf.wa, email: nf.email };
@@ -43435,16 +43436,18 @@ function hzNsRedraw() {
     h = '<div class="set-nchips hz-ns-chips">' + c("text", "Text") + (window.HZ_WA_ON === true ? c("wa", "WhatsApp") : "") + c("email", "Email") + '</div>'; }
   else if (k === "wa") { h = '<div class="hz-ns-row"><span>' + hzNsEsc(me.whatsapp || me.phone || "") + '</span><button class="hz-kb-btn" onclick="hzNsA().wa()">Test</button></div>'; bar = close; }
   else if (k === "edu" || k === "night") h = hzNsSeg(v.on) + (v.on ? hzNsByHtml(v.by) : "");
+  else if (k === "equip") h = '<div class="hz-ns-note-g">Reminders before a medication or expiring item in the bags and vehicles you restock expires, and again while it stays expired.</div>' + hzNsSeg(v.on) + (v.on ? hzNsByHtml(v.by) : "");
   else if (k === "roll") h = hzNsSeg(v.on) + (v.on ? '<div class="hz-ns-row"><span>Hours before candle lighting</span><select id="hz-ns-hrs" onchange="HZ_NS.v.hours=+this.value">' + [1, 2, 3, 4, 5, 6, 8, 10, 12, 24].map(function (x) { return '<option value="' + x + '"' + (x === v.hours ? " selected" : "") + '>' + x + ' h before</option>'; }).join("") + '</select></div>' + hzNsByHtml(v.by) : "");
   hzDsDlg(HZ_NS_T[k] || "Notification", '<div class="hz-ns">' + h + '</div><div class="hz-kb-bar hz-ns-bar" style="margin:16px 0 0;gap:12px">' + bar + '</div>');
 }
 function hzNsSave() {
   var A = hzNsA(), k = HZ_NS.k, v = HZ_NS.v, p = A.prefs(), nf = hzNotifyGet(p), jobs = [];
   var setBy = function (kind, b) { var all = Object.assign({}, p.notifyBy || {}); all[kind] = { push: !!b.push, text: !!b.text, wa: !!b.wa, email: !!b.email }; return A.save("notifyBy", all); };
-  if ((k === "edu" || k === "roll" || k === "night") && v.on && !(v.by.push || v.by.text || v.by.wa || v.by.email)) { A.toast("Pick at least one way to send it, or turn it Off.", true); return; }
+  if ((k === "edu" || k === "roll" || k === "night" || k === "equip") && v.on && !(v.by.push || v.by.text || v.by.wa || v.by.email)) { A.toast("Pick at least one way to send it, or turn it Off.", true); return; }
   if (k === "chan") { ["text", "wa", "email"].forEach(function (x) { if (!!nf[x] !== !!v[x]) A.notifyT(x); }); }
   else if (k === "edu") { if ((nf.edu !== false) !== v.on) A.notifyT("edu"); if (v.on) jobs.push(setBy("edu", v.by)); }
   else if (k === "roll") { A.roll(v.on, v.hours); if (v.on) jobs.push(setBy("roll", v.by)); }
+  else if (k === "equip") { var nq = Object.assign({}, nf, { equipExp: !!v.on }); jobs.push(A.save("notify", nq)); if (v.on) jobs.push(setBy("equip", v.by)); }
   else if (k === "night") { if ((p.nightReminder !== false) !== v.on) A.night(); if (v.on) jobs.push(setBy("night", v.by)); }
   Promise.all(jobs).then(function () { hzDsDlgClose(); A.toast("Saved"); A.render(); }).catch(function (e) { A.toast(e.message, true); });
 }
@@ -44181,5 +44184,6 @@ function hzEqQWarn(si, qi) {
 })();
 </script>
 <style id="hz-1905-css">/* 19.5 (Sam): Update-date pop-up note in gold */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .hz-eq-note.hz-eq-note-gold{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}</style>
+<style id="hz-1906-css">/* 19.6 */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #hz-ds-dlg .hz-ns-note-g{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;margin:0 0 12px;line-height:1.4}</style>
 </body>
 </html>
