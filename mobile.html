@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.544"; window.M_BUILD = BUILD;
+  var BUILD = "9.546"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -3423,7 +3423,7 @@ function mSettingsRender() {
     // 12.944 / 9.395 (Sam): 🔔 a dedicated Notifications section — Push, Text, WhatsApp, Email (one, several or all)
     mSetCard('Notification Delivery Method',
       line('Push Notifications', hzNsBtn('push'), (on ? 'On' : 'Off') + ' – <span id="m-set-devs" style="color:var(--gray)"></span>') +
-      line('System messages', hzNsBtn('chan'), hzNotifyNote(hzNotifyGet(mPrefs), mMe)) +
+      line('System messages', hzNsBtn('chan'), (function(){ var q = hzNotifyGet(mPrefs); return hzNsByTxt({ push: q.push !== false, text: q.text, wa: q.wa, email: q.email }); })()) +
       line('Education reminders', hzNsBtn('edu'), hzNsByTxt(hzNsBy('edu'))) +
       line('Expiration reminders', hzNsBtn('equip'), hzNsByTxt(hzNsBy('equip'))) +   // 19.6 (Sam)
       (mRcCan() ? (function() { var rc = mPrefs.rollCallSms || {};   // 12.250 (Sam); 19.8: always on
@@ -3563,9 +3563,9 @@ function mSetRollCall(on, hours) {
 // 12.944 / 9.395 (Sam): Notifications – prefs.notify { text, wa, email, edu }; prefs.notifyVia follows Text / WhatsApp
 function hzNotifyGet(pr) {
   pr = pr || {}; var n = pr.notify;
-  if (n && typeof n === "object") return { text: n.text !== false, wa: n.wa === true, email: n.email === true, edu: n.edu !== false, equipExp: n.equipExp !== false };   // 19.6: + Expiration reminders
+  if (n && typeof n === "object") return { text: n.text !== false, wa: n.wa === true, email: n.email === true, edu: n.edu !== false, equipExp: n.equipExp !== false, push: n.push !== false };   // 19.6: + Expiration reminders; 20.6: + System messages Push
   var via = pr.notifyVia || "sms";
-  return { text: via !== "wa", wa: via === "wa" || via === "both", email: false, edu: true, equipExp: true };
+  return { text: via !== "wa", wa: via === "wa" || via === "both", email: false, edu: true, equipExp: true, push: true };
 }
 function hzNotifyNote(nf, me) {
   var a = []; if (nf.text) a.push("text"); if (nf.wa && window.HZ_WA_ON === true) a.push("WhatsApp"); if (nf.email) a.push("email" + (me && me.email ? " (" + me.email + ")" : ""));
@@ -25222,7 +25222,7 @@ function hzNsOpen(k) {
   else if (k === "equip") HZ_NS.v = { on: true, by: hzNsBy("equip") };
   else if (k === "roll") { var rc = p.rollCallSms || {}; HZ_NS.v = { on: rc.on === true, hours: Math.max(1, Math.min(24, +rc.hours || 2)), by: hzNsBy("roll") }; }
   else if (k === "night") HZ_NS.v = { on: true, by: hzNsBy("night") };
-  else if (k === "chan") HZ_NS.v = { text: nf.text, wa: nf.wa, email: nf.email };
+  else if (k === "chan") HZ_NS.v = { push: nf.push !== false, text: nf.text, wa: nf.wa, email: nf.email };   // 20.6: + Push
   else HZ_NS.v = {};
   hzNsRedraw();
 }
@@ -25234,7 +25234,7 @@ function hzNsRedraw() {
     h = '<div class="hz-ns-row"><span>' + (on ? "On for this device" : "Off for this device") + '</span>' + '<div class="hz-hl-seg hz-sw-seg hz-ns-seg"><button type="button" class="' + (on ? '' : 'on') + '" onclick="HZ_NS.v.want=false;hzNsRedraw()">Off</button><button type="button" class="' + (on ? 'on' : '') + '" onclick="HZ_NS.v.want=true;hzNsRedraw()">On</button></div></div>'
       + '<div class="hz-ns-row"><span>Send a test</span><button class="hz-kb-btn" onclick="hzNsA().test()">Test</button></div>'; bar = on !== on0 ? save : close; }
   else if (k === "chan") { var c = function (key, lbl) { return '<button type="button" class="set-nchip' + (v[key] ? ' on' : '') + '" onclick="HZ_NS.v.' + key + '=!HZ_NS.v.' + key + ';hzNsRedraw()">' + lbl + '</button>'; };
-    h = '<div class="set-nchips hz-ns-chips">' + c("text", "Text") + (window.HZ_WA_ON === true ? c("wa", "WhatsApp") : "") + c("email", "Email") + '</div>'; }
+    h = '<div class="hz-ns-l">Send by</div><div class="set-nchips hz-ns-chips">' + c("push", "Push") + c("text", "Text") + (window.HZ_WA_ON === true ? c("wa", "WhatsApp") : "") + c("email", "Email") + '</div>'; }
   else if (k === "wa") { h = '<div class="hz-ns-row"><span>' + hzNsEsc(me.whatsapp || me.phone || "") + '</span><button class="hz-kb-btn" onclick="hzNsA().wa()">Test</button></div>'; bar = close; }
   else if (k === "edu" || k === "night") h = hzNsByHtml(v.by);   // 20.1 (Sam): always on – no Off
   else if (k === "equip") h = '<div class="hz-ns-note-g">Reminders before a medication or expiring item in the bags and vehicles you restock expires, and again while it stays expired. These are always on – pick at least one of Text, WhatsApp or Email (Push is extra).</div>' + hzNsByHtml(v.by);   // 19.7 (Sam): no Off
@@ -25247,7 +25247,7 @@ function hzNsSave() {
   if (k === "equip" && !(v.by.text || (v.by.wa && window.HZ_WA_ON === true) || v.by.email)) { A.toast("Pick at least one of Text, WhatsApp or Email.", true); return; }   // 19.7 (Sam): one besides Push
   if ((k === "edu" || k === "roll" || k === "night" || k === "equip") && v.on && !(v.by.push || v.by.text || v.by.wa || v.by.email)) { A.toast("Pick at least one way to send it, or turn it Off.", true); return; }
   if (k === "push") { var want = v.want; hzDsDlgClose(); HZ_NS.k = null; if (typeof want === "boolean" && want !== A.pushOn()) A.pushToggle(); return; }   // 20.4
-  if (k === "chan") { ["text", "wa", "email"].forEach(function (x) { if (!!nf[x] !== !!v[x]) A.notifyT(x); }); }
+  if (k === "chan") { ["push", "text", "wa", "email"].forEach(function (x) { if (!!nf[x] !== !!v[x]) A.notifyT(x); }); }   // 20.6: + push
   else if (k === "edu") { if (nf.edu === false) A.notifyT("edu"); jobs.push(setBy("edu", v.by)); }   // 20.1: always on
   else if (k === "roll") { A.roll(v.on, v.hours); if (v.on) jobs.push(setBy("roll", v.by)); }
   else if (k === "equip") { if (nf.equipExp === false) jobs.push(A.save("notify", Object.assign({}, nf, { equipExp: true }))); jobs.push(setBy("equip", v.by)); }
@@ -26026,11 +26026,12 @@ function hzRcTxt(h) { h = hzRcHrs(h); return h === 0.5 ? "30 min" : h % 1 ? Math
   };
   window.hzNsSave = function () {
     var A = hzNsA(), k = HZ_NS.k, v = HZ_NS.v || {};
-    if (k === "chan" && !(v.text || (v.wa && window.HZ_WA_ON === true) || v.email)) { if (!hzNsFlag(hzNsWhy(null))) A.toast("Pick at least one of Text, WhatsApp or Email.", true); return; }
+    if (k === "chan" && !(v.text || (v.wa && window.HZ_WA_ON === true) || v.email)) { if (!hzNsFlag(hzNsWhy({ push: !!v.push }))) A.toast("Pick at least one of Text, WhatsApp or Email.", true); return; }
     if (k === "tk") { var bad = HZ_TK_G.filter(function (g) { return v.off[g[0]] !== true && !hzNsNP(v.by[g[0]]); })[0]; if (bad) { if (!hzNsFlag(hzNsWhy(v.by[bad[0]], bad[1]))) A.toast(bad[1] + ": " + NPMSG, true); return; } }
     if ((k === "edu" || k === "night") && v.on && !hzNsNP(v.by)) { if (!hzNsFlag(hzNsWhy(v.by))) A.toast(NPMSG, true); return; }
     if ((k === "roll" || k === "equip") && !hzNsNP(v.by)) { if (!hzNsFlag(hzNsWhy(v.by))) A.toast(NPMSG, true); return; }
     // 20.2 (Sam: "if someone selects Push as a method but push is turned off, give them an error and don't let them save until they turn on Push Notifications")
+    if (k === "chan" && v.push && !A.pushOn()) { if (!hzNsFlag(hzNsPushOffMsg())) A.toast(hzNsPushOffMsg(), true); return; }   // 20.6
     if (k !== "push" && k !== "chan" && !A.pushOn()) {
       var pk = k === "tk" ? HZ_TK_G.filter(function (g) { return v.by[g[0]] && v.by[g[0]].push; })[0] : null;
       if ((k === "tk" && pk) || (k !== "tk" && v.by && v.by.push)) { if (!hzNsFlag(hzNsPushOffMsg(pk && pk[1]))) A.toast(hzNsPushOffMsg(pk && pk[1]), true); return; }
