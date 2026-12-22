@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.546"; window.M_BUILD = BUILD;
+  var BUILD = "9.547"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -26047,5 +26047,54 @@ function hzRcTxt(h) { h = hzRcHrs(h); return h === 0.5 ? "30 min" : h % 1 ? Math
 </script>
 <style id="hz-1909-css">/* 19.9 */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #hz-ds-dlg .hz-ns-err{color:#fff !important;-webkit-text-fill-color:#fff !important;background:#e60000 !important;border-radius:10px;padding:10px 12px;margin:14px 0 0;font-weight:700;text-align:center;line-height:1.35}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #hz-ds-dlg .hz-ns-chips-bad .set-nchip{border-color:#ff3b30 !important;box-shadow:0 0 0 1px #ff3b30}</style>
 <style id="hz-2002-css">/* 20.2 (Sam): WhatsApp number lives in Profile */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .hz-wa-note{font-size:.78rem;opacity:.75;margin:-2px 0 6px;text-align:right}</style>
+<style id="hz-2009-css">/* 20.9: Save hidden until a change */html body .hz-save-scope:not(.hz-dirty) .hz-savebtn{display:none !important}</style>
+<script id="hz-save-dirty-js">
+/* 20.9 (Sam: "hide the save button globally unless a change has been made"):
+   a Save button (text exactly Save / Save Changes / Save changes / 💾 Save) inside a pop-up, Edit User, an admin section or a
+   dialog stays hidden until something in that box is changed – typing, a list choice, a tick box, or tapping a chip / switch /
+   option. A pop-up that redraws itself keeps its "changed" state; opening it fresh starts hidden again. After a Save with no
+   error showing, the box counts as unchanged again. */
+(function () {
+  var SAVE_RE = /^\s*(💾\s*)?save(\s+changes?|\s+all)?\s*$/i;
+  var SKIP_RE = /^\s*(✕|×|x|cancel|close|back|←\s*back|done|test|send a test)\b/i;
+  function scopeOf(el) { if (!el || !el.closest) return null; return el.closest("#hz-ds-dlg") || el.closest("#edit-modal") || el.closest(".admin-section, .modal, [role=dialog]"); }
+  function tag(root) {
+    (root || document).querySelectorAll("button").forEach(function (b) {
+      if (b.__hzSv) return;
+      if (!SAVE_RE.test(b.textContent || "")) return;
+      var sc = scopeOf(b); if (!sc) return;
+      b.__hzSv = 1; b.classList.add("hz-savebtn"); sc.classList.add("hz-save-scope");
+    });
+  }
+  function dirty(el) { var sc = scopeOf(el); if (sc) sc.classList.add("hz-dirty"); }
+  document.addEventListener("input", function (e) { dirty(e.target); }, true);
+  document.addEventListener("change", function (e) { dirty(e.target); }, true);
+  document.addEventListener("click", function (e) {
+    var t = e.target && e.target.closest ? e.target.closest("button, [role=button], label, .set-nchip, a.hz-chip") : null; if (!t) return;
+    if (t.classList.contains("hz-savebtn") || SAVE_RE.test(t.textContent || "") || SKIP_RE.test(t.textContent || "")) {
+      if (t.classList.contains("hz-savebtn")) {   // after a Save that shows no error, the box is unchanged again
+        var sc = scopeOf(t);
+        setTimeout(function () { if (!sc || !sc.isConnected) return; var err = sc.querySelector(".form-msg.error, .hz-ns-err, .hz-eq-conf"); if (!(err && (err.textContent || "").trim())) sc.classList.remove("hz-dirty"); }, 2600);
+      }
+      return;
+    }
+    dirty(t);
+  }, true);
+  // pop-ups that redraw (same title) keep their state; a fresh one starts unchanged
+  if (typeof window.hzDsDlg === "function") {
+    var dlg = window.hzDsDlg;
+    window.hzDsDlg = function (title) {
+      var cur = document.getElementById("hz-ds-dlg"), keep = !!(cur && cur.__hzTitle === title && cur.classList.contains("hz-dirty"));
+      var r = dlg.apply(this, arguments);
+      var d = document.getElementById("hz-ds-dlg"); if (d) { d.__hzTitle = title; if (keep) d.classList.add("hz-dirty"); tag(d); }
+      return r;
+    };
+  }
+  if (typeof window.openEdit === "function") { var oe = window.openEdit; window.openEdit = function () { var m = document.getElementById("edit-modal"); if (m) m.classList.remove("hz-dirty"); return oe.apply(this, arguments); }; }
+  var mo = new MutationObserver(function (recs) { for (var i = 0; i < recs.length; i++) if (recs[i].addedNodes && recs[i].addedNodes.length) { tag(document); return; } });
+  function start() { tag(document); mo.observe(document.body, { childList: true, subtree: true }); }
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
+</script>
 </body>
 </html>
