@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.547"; window.M_BUILD = BUILD;
+  var BUILD = "9.548"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -26049,14 +26049,14 @@ function hzRcTxt(h) { h = hzRcHrs(h); return h === 0.5 ? "30 min" : h % 1 ? Math
 <style id="hz-2002-css">/* 20.2 (Sam): WhatsApp number lives in Profile */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) .hz-wa-note{font-size:.78rem;opacity:.75;margin:-2px 0 6px;text-align:right}</style>
 <style id="hz-2009-css">/* 20.9: Save hidden until a change */html body .hz-save-scope:not(.hz-dirty) .hz-savebtn{display:none !important}</style>
 <script id="hz-save-dirty-js">
-/* 20.9 (Sam: "hide the save button globally unless a change has been made"):
-   a Save button (text exactly Save / Save Changes / Save changes / 💾 Save) inside a pop-up, Edit User, an admin section or a
-   dialog stays hidden until something in that box is changed – typing, a list choice, a tick box, or tapping a chip / switch /
-   option. A pop-up that redraws itself keeps its "changed" state; opening it fresh starts hidden again. After a Save with no
-   error showing, the box counts as unchanged again. */
+/* 20.9 (Sam: "hide the save button globally unless a change has been made"), 21.1 (Sam: "if I make a change and then change it
+   back to the way it was, hide the Save button"): a Save button (text exactly Save / Save Changes / Save changes / 💾 Save) inside
+   a pop-up, Edit User, an admin section or a dialog shows only while what's in that box differs from how it was when it opened –
+   text boxes, lists, tick boxes, and which chips / switches / options are selected. Change something back and Save hides again.
+   A pop-up that redraws itself keeps its starting point; opening it fresh starts over. After a Save with no error showing, the
+   new values become the starting point. */
 (function () {
   var SAVE_RE = /^\s*(💾\s*)?save(\s+changes?|\s+all)?\s*$/i;
-  var SKIP_RE = /^\s*(✕|×|x|cancel|close|back|←\s*back|done|test|send a test)\b/i;
   function scopeOf(el) { if (!el || !el.closest) return null; return el.closest("#hz-ds-dlg") || el.closest("#edit-modal") || el.closest(".admin-section, .modal, [role=dialog]"); }
   function tag(root) {
     (root || document).querySelectorAll("button").forEach(function (b) {
@@ -26066,31 +26066,56 @@ function hzRcTxt(h) { h = hzRcHrs(h); return h === 0.5 ? "30 min" : h % 1 ? Math
       b.__hzSv = 1; b.classList.add("hz-savebtn"); sc.classList.add("hz-save-scope");
     });
   }
-  function dirty(el) { var sc = scopeOf(el); if (sc) sc.classList.add("hz-dirty"); }
-  document.addEventListener("input", function (e) { dirty(e.target); }, true);
-  document.addEventListener("change", function (e) { dirty(e.target); }, true);
+  // what's in the box right now
+  function snap(sc) {
+    var out = [];
+    sc.querySelectorAll("input, select, textarea").forEach(function (el, i) {
+      if (el.type === "button" || el.type === "submit" || el.type === "file") return;
+      out.push((el.id || el.name || i) + "=" + (el.type === "checkbox" || el.type === "radio" ? (el.checked ? 1 : 0) : el.value));
+    });
+    sc.querySelectorAll("button.on, .set-nchip.on, [aria-pressed=true], .active, .sel, .selected").forEach(function (el, i) {
+      if (el.classList.contains("hz-savebtn")) return;
+      out.push("on:" + (el.getAttribute("onclick") || el.textContent || "").trim().slice(0, 80));
+    });
+    return out.join("|");
+  }
+  // where each box started: pop-ups keep it by title across redraws, other boxes on the element
+  var DLG = { title: null, base: null, touched: false };
+  function baseOf(sc) { return sc.id === "hz-ds-dlg" ? (DLG.title === sc.__hzTitle ? DLG.base : null) : sc.__hzBase; }
+  function setBase(sc, v) { if (sc.id === "hz-ds-dlg") { DLG.title = sc.__hzTitle; DLG.base = v; } else sc.__hzBase = v; }
+  function ensureBase(sc) { if (sc && sc.id === "hz-ds-dlg") DLG.touched = true; if (sc && sc.classList.contains("hz-save-scope") && baseOf(sc) == null) setBase(sc, snap(sc)); }
+  function judge(sc) {
+    if (!sc || !sc.isConnected || !sc.classList.contains("hz-save-scope")) return;
+    var b = baseOf(sc); if (b == null) { sc.classList.add("hz-dirty"); return; }
+    sc.classList.toggle("hz-dirty", snap(sc) !== b);
+  }
+  function later(el) { var sc = scopeOf(el); setTimeout(function () { judge(sc && sc.isConnected ? sc : document.getElementById("hz-ds-dlg")); }, 30); }
+  // take the starting point just before the first touch (values loaded after opening are included)
+  document.addEventListener("pointerdown", function (e) { ensureBase(scopeOf(e.target)); }, true);
+  document.addEventListener("focusin", function (e) { ensureBase(scopeOf(e.target)); }, true);
+  document.addEventListener("input", function (e) { later(e.target); }, true);
+  document.addEventListener("change", function (e) { later(e.target); }, true);
   document.addEventListener("click", function (e) {
     var t = e.target && e.target.closest ? e.target.closest("button, [role=button], label, .set-nchip, a.hz-chip") : null; if (!t) return;
-    if (t.classList.contains("hz-savebtn") || SAVE_RE.test(t.textContent || "") || SKIP_RE.test(t.textContent || "")) {
-      if (t.classList.contains("hz-savebtn")) {   // after a Save that shows no error, the box is unchanged again
-        var sc = scopeOf(t);
-        setTimeout(function () { if (!sc || !sc.isConnected) return; var err = sc.querySelector(".form-msg.error, .hz-ns-err, .hz-eq-conf"); if (!(err && (err.textContent || "").trim())) sc.classList.remove("hz-dirty"); }, 2600);
-      }
+    if (t.classList.contains("hz-savebtn")) {   // after a Save that shows no error, the saved values are the new starting point
+      var sc = scopeOf(t);
+      setTimeout(function () { if (!sc || !sc.isConnected) return; var err = sc.querySelector(".form-msg.error, .hz-ns-err, .hz-eq-conf"); if (!(err && (err.textContent || "").trim())) { setBase(sc, snap(sc)); sc.classList.remove("hz-dirty"); } }, 2600);
       return;
     }
-    dirty(t);
+    later(t);
   }, true);
-  // pop-ups that redraw (same title) keep their state; a fresh one starts unchanged
+  // pop-ups that redraw (same title) keep their starting point; a fresh one starts over
   if (typeof window.hzDsDlg === "function") {
     var dlg = window.hzDsDlg;
     window.hzDsDlg = function (title) {
-      var cur = document.getElementById("hz-ds-dlg"), keep = !!(cur && cur.__hzTitle === title && cur.classList.contains("hz-dirty"));
+      var cur = document.getElementById("hz-ds-dlg"), same = !!(cur && cur.__hzTitle === title);
       var r = dlg.apply(this, arguments);
-      var d = document.getElementById("hz-ds-dlg"); if (d) { d.__hzTitle = title; if (keep) d.classList.add("hz-dirty"); tag(d); }
+      var d = document.getElementById("hz-ds-dlg");
+      if (d) { d.__hzTitle = title; tag(d); if (!same) DLG.touched = false; if (!same || !DLG.touched) { DLG.title = title; DLG.base = d.classList.contains("hz-save-scope") ? snap(d) : null; } judge(d); }   // a redraw before any touch (e.g. defaults filled in) moves the starting point
       return r;
     };
   }
-  if (typeof window.openEdit === "function") { var oe = window.openEdit; window.openEdit = function () { var m = document.getElementById("edit-modal"); if (m) m.classList.remove("hz-dirty"); return oe.apply(this, arguments); }; }
+  if (typeof window.openEdit === "function") { var oe = window.openEdit; window.openEdit = function () { var m = document.getElementById("edit-modal"); if (m) { m.classList.remove("hz-dirty"); m.__hzBase = null; } return oe.apply(this, arguments); }; }
   var mo = new MutationObserver(function (recs) { for (var i = 0; i < recs.length; i++) if (recs[i].addedNodes && recs[i].addedNodes.length) { tag(document); return; } });
   function start() { tag(document); mo.observe(document.body, { childList: true, subtree: true }); }
   if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
