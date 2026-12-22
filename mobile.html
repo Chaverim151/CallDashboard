@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.548"; window.M_BUILD = BUILD;
+  var BUILD = "9.549"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -26119,6 +26119,73 @@ function hzRcTxt(h) { h = hzRcHrs(h); return h === 0.5 ? "30 min" : h % 1 ? Math
   var mo = new MutationObserver(function (recs) { for (var i = 0; i < recs.length; i++) if (recs[i].addedNodes && recs[i].addedNodes.length) { tag(document); return; } });
   function start() { tag(document); mo.observe(document.body, { childList: true, subtree: true }); }
   if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
+</script>
+<style id="hz-2102-css">/* 21.2 */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #hz-ds-dlg .hz-ns-ask{border:2px solid #d4a017;background:#1a1405;border-radius:10px;padding:12px;margin:14px 0 0}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #hz-ds-dlg .hz-ns-ask-t{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;font-weight:700;line-height:1.4;text-align:center;margin-bottom:10px}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH) #hz-ds-dlg .hz-ns-ask-b{display:grid;grid-template-columns:1fr 1fr;gap:10px}</style>
+<script id="hz-push-all-js">
+/* 21.2 (Sam): (1) turning Push Notifications off warns that it's system-wide and, once confirmed, unselects Push in every
+   notification setting (System messages, Education, Expiration, roll call, night shift, dispatch shift reminders, each ticket
+   kind) – anything left with nothing gets Text; (2) tapping Push in a setting while push is off asks whether to turn push on,
+   and only selects it once push is on. */
+function hzNsAsk(msg, yes, no, onYes) {
+  var d = document.getElementById("hz-ds-dlg"); if (!d) return false;
+  var old = d.querySelector(".hz-ns-err, .hz-ns-ask"); if (old) old.remove();
+  var bar = d.querySelector(".hz-ns-bar, .hz-kb-bar"), e = document.createElement("div");
+  e.className = "hz-ns-ask"; e.setAttribute("role", "alert");
+  e.innerHTML = '<div class="hz-ns-ask-t"></div><div class="hz-ns-ask-b"><button type="button" class="hz-kb-btn">' + no + '</button><button type="button" class="hz-kb-btn go">' + yes + '</button></div>';
+  e.querySelector(".hz-ns-ask-t").textContent = msg;
+  var bs = e.querySelectorAll("button");
+  bs[0].onclick = function (ev) { ev.stopPropagation(); e.remove(); };
+  bs[1].onclick = function (ev) { ev.stopPropagation(); e.remove(); onYes(); };
+  if (bar && bar.parentNode) bar.parentNode.insertBefore(e, bar); else d.appendChild(e);
+  try { e.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (x) {}
+  return true;
+}
+function hzNsPushOffAll() {
+  var A = hzNsA(), p = A.prefs(), all = Object.assign({}, p.notifyBy || {});
+  var keys = ["edu", "night", "roll", "equip", "dsrem"].concat((window.HZ_TK_G || []).map(function (g) { return "tk_" + g[0]; }));
+  Object.keys(all).forEach(function (k) { if (keys.indexOf(k) === -1) keys.push(k); });
+  keys.forEach(function (k) {
+    var b = k.indexOf("tk_") === 0 && typeof hzNsTkBy === "function" ? hzNsTkBy(k.slice(3)) : (all[k] && typeof all[k] === "object" ? all[k] : hzNsBy(k));
+    b = { push: false, text: !!b.text, wa: !!b.wa, email: !!b.email }; if (!hzNsNP(b)) b.text = true; all[k] = b;
+  });
+  var nf = Object.assign({}, p.notify || {}, { push: false }); if (!(nf.text || (nf.wa && window.HZ_WA_ON === true) || nf.email)) nf.text = true;
+  return Promise.all([A.save("notifyBy", all), A.save("notify", nf)]);
+}
+(function () {
+  // (1) Push Notifications ▸ Off ▸ Save
+  var save = window.hzNsSave;
+  window.hzNsSave = function () {
+    var A = hzNsA(), k = HZ_NS.k, v = HZ_NS.v || {};
+    if (k === "push" && v.want === false && A.pushOn() && !HZ_NS.pushOffOk) {
+      hzNsAsk("You are turning off push notifications system-wide. Push will be unselected from every notification setting, and you'll get them by your other delivery methods only.", "Turn off push", "Keep push on", function () {
+        HZ_NS.pushOffOk = true;
+        hzNsPushOffAll().catch(function (e) { console.warn("push off all: " + e.message); });
+        window.hzNsSave(); HZ_NS.pushOffOk = false;
+      });
+      return;
+    }
+    return save.apply(this, arguments);
+  };
+  // (2) tapping Push while push is off
+  document.addEventListener("click", function (e) {
+    var c = e.target && e.target.closest ? e.target.closest("#hz-ds-dlg .set-nchip") : null; if (!c) return;
+    if (!/^\s*push\s*$/i.test(c.textContent || "") || c.classList.contains("on")) return;
+    var A = hzNsA(); if (A.pushOn()) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    var chips = Array.prototype.slice.call(document.querySelectorAll("#hz-ds-dlg .set-nchip")), idx = chips.indexOf(c);
+    hzNsAsk("Push notifications are turned off for the whole app. Would you like to turn them on?", "Turn on push", "No", function () {
+      A.pushToggle();
+      var tries = 0, t = setInterval(function () {
+        tries++;
+        if (hzNsA().pushOn()) {
+          clearInterval(t);
+          var c2 = document.querySelectorAll("#hz-ds-dlg .set-nchip")[idx];
+          if (c2 && !c2.classList.contains("on") && c2.onclick) c2.onclick.call(c2, new MouseEvent("click"));
+        } else if (tries > 20) { clearInterval(t); hzNsFlag("Push couldn't be turned on. Check that notifications for this app are allowed in this device's settings, then try again."); }
+      }, 500);
+    });
+  }, true);
 })();
 </script>
 </body>
