@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.559"; window.M_BUILD = BUILD;
+  var BUILD = "9.560"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -3878,6 +3878,13 @@ function toggleMPw() {
   if (btn) btn.style.color = inp.type === "text" ? "var(--gold)" : "var(--gray)";
 }
 
+function hzUnitLookupGet(unit, typed) {   // 22.4: letters-only units (MC-CME) – try both forms
+  var p = (ORG.unitPrefix || ""), t = String(typed == null ? "" : typed).trim().toUpperCase(), alts = [unit];
+  if (p && t) { var bare = t.indexOf(p.toUpperCase()) === 0 ? t.slice(p.length) : t; [p + bare, bare].forEach(function (a) { if (alts.indexOf(a) === -1) alts.push(a); }); }
+  var i = 0;
+  var next = function () { var u = alts[i++]; return db.collection("unitLookup").doc(u).get().then(function (s) { if (s.exists || i >= alts.length) { s.hzUnit = s.exists ? u : unit; return s; } return next(); }); };
+  return next();
+}
 function mSignIn() {
   var unit = (document.getElementById("m-unit-input").value || "").trim();
   var pw = document.getElementById("m-pw-input").value;
@@ -3888,8 +3895,9 @@ function mSignIn() {
   var btn = document.getElementById("m-signin-btn");
   if (btn) { btn.disabled = true; btn.textContent = "Signing in..."; }
 
-  db.collection("unitLookup").doc(unitFormatted).get()
+  hzUnitLookupGet(unitFormatted, unit)
     .then(function(snap) {
+      unitFormatted = snap.hzUnit || unitFormatted;
       if (!snap.exists) {
         err.textContent = "Unit not found. Check your unit number."; err.classList.add("show");
         if (btn) { btn.disabled = false; btn.textContent = "Sign In"; }
@@ -9343,7 +9351,7 @@ function mRequestCallerLocation(force) {
       return mSendClickSendSMS([mE164(cb)].filter(Boolean), mCallerLocationText(link));
     })
     .then(function() {
-      mLocStatus("📤 Link sent to " + mEscHtml(cb) + " — waiting for them to tap it…", "#ffc84a");
+      mLocStatus('<span class="hz-ls-red">Link sent to ' + mEscHtml(cb) + " – waiting for them to tap it…</span>", "#ff3b30");   // 22.4: red, no emoji
       mLocSetBtn(true);
       mWatchCallerLocation(token);
       if (typeof mNcDraftSave === "function") mNcDraftSave();
@@ -9481,8 +9489,8 @@ function mWatchCallerLocation(token) {
     if (!snap.exists) return;
     var d = snap.data();
     if (!d.lat || !d.lng) {
-      if (d.channel === "wa") { mLocStatus("💬 WhatsApp sent to " + mEscHtml(d.callback || mLocReqCallback || "the caller") + " – waiting for them to reply with their location…", "#ffc84a"); return; }   // 21.3
-      if (!d.status) { mLocStatus("📤 Link sent to " + mEscHtml(d.callback || mLocReqCallback || "the caller") + " — waiting for them to tap it…", "#ffc84a"); return; }
+      if (d.channel === "wa") { mLocStatus('<span class="hz-ls-red">WhatsApp sent to ' + mEscHtml(d.callback || mLocReqCallback || "the caller") + " – waiting for them to reply with their location…</span>", "#ff3b30"); return; }   // 21.3
+      if (!d.status) { mLocStatus('<span class="hz-ls-red">Link sent to ' + mEscHtml(d.callback || mLocReqCallback || "the caller") + " – waiting for them to tap it…</span>", "#ff3b30"); return; }
       // Presence, before any fix arrives — did they even open the link?
       if (d.status) {
         var seen = d.seenAt ? Math.round((Date.now() - new Date(d.seenAt).getTime()) / 1000) : 0;
@@ -26252,7 +26260,7 @@ function mLocWaSend(num) {
   db.collection("locationRequests").doc(token).set({ createdAt: new Date().toISOString(), expiresAt: expires, by: mCurrentUserUnit || "", callback: mLocFmt(to) })
     .then(function () { return R("locWaRequest", { token: token, to: to }); })
     .then(function () {
-      mLocStatus("💬 WhatsApp sent to " + mEscHtml(mLocFmt(to)) + " – waiting for them to reply with their location…", "#ffc84a");
+      mLocStatus('<span class="hz-ls-red">WhatsApp sent to ' + mEscHtml(mLocFmt(to)) + " – waiting for them to reply with their location…</span>", "#ff3b30");   // 22.4
       var b = document.getElementById("m-nc-locwa-btn"); if (b) b.innerHTML = '<span class="hz-lr-ic">' + window.HZ_WA_SVG + '</span><span class="hz-lr-t">↻ Resend<br>Location<br>Via WhatsApp</span>';
       mWatchCallerLocation(token);
       if (typeof mNcDraftSave === "function") mNcDraftSave();
@@ -26320,5 +26328,6 @@ function mDdLocWaSend(num) {
 }
 </script>
 <style id="hz-2203c-css">/* 22.3 */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-locreq-split.hz-dd-split .m-disp-btn{background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000 !important;border:2px solid #000 !important;border-radius:10px !important;box-shadow:none !important;font-weight:800 !important;font-size:0.82rem !important;cursor:pointer;margin-top:10px}html body .hz-dd-via{color:#d4a017;font-weight:700;font-size:0.8rem;margin-bottom:4px}</style>
+<style id="hz-2204-css">/* 22.4: the two waiting status boxes – red text, no emoji */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #m-nc-loc-status .hz-ls-red{color:#ff3b30 !important;-webkit-text-fill-color:#ff3b30 !important;font-weight:600}</style>
 </body>
 </html>
