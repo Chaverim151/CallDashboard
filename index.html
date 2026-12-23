@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="21.5">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="21.6">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -3587,7 +3587,7 @@ document.addEventListener("error", function (e) {
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v21.5</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v21.6</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -23629,7 +23629,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "21.5";
+var DESKTOP_VERSION = "21.6";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -26885,8 +26885,10 @@ var mLocReqTokensAll = [];
 setInterval(function() {
   var el = document.getElementById("m-nc-loc-age"); if (!el || !mLocLastAt) return;
   var s = Math.round((Date.now() - mLocLastAt) / 1000);
-  var txt = s < 10 ? "updating live" : s < 60 ? "last update " + s + "s ago" : "last update " + Math.round(s / 60) + " min ago";
-  el.textContent = "⏱ " + txt + (s > 120 ? " — the caller may have closed the page" : "");
+  var wa = typeof mLocLastData !== "undefined" && mLocLastData && mLocLastData.via === "wa";   // 21.6: WhatsApp points arrive one at a time
+  var txt = wa ? "received on WhatsApp " + (s < 60 ? s + "s ago" : Math.round(s / 60) + " min ago") + (mLocLastData.live ? " – live share" : "")
+              : s < 10 ? "updating live" : s < 60 ? "last update " + s + "s ago" : "last update " + Math.round(s / 60) + " min ago";
+  el.textContent = "⏱ " + txt + (!wa && s > 120 ? " — the caller may have closed the page" : "");
   el.style.color = s > 120 ? "#ffc84a" : "var(--gray)";
 }, 5000);
 // Show the coordinates the call will actually be posted with, so a dispatcher can sanity-check the
@@ -26998,13 +27000,14 @@ function mLocRender() {
   if (!el || !d || !d.lat) return;
   mLocStyle();
   var acc = d.accuracy || 0, q = acc <= 75 ? "good" : acc <= 150 ? "fair" : "poor", mv = mLocMovedInfo();
+  var viaWa = d.via === "wa"; if (viaWa && !acc) q = "fair";   // 21.6: WhatsApp often doesn't say how accurate the point is
   var mode = !mLocApplied ? "" : (mLocCoordsOnly ? "precise" : "address");
   var inBox = (document.getElementById("m-nc-address") || {}).value || "";
   var key = [mode, mLocBusy, !!mv, acc > 150, mLocMsg, inBox].join("|");
   var fill = function() {
     var badge = el.querySelector(".lc-badge");
-    if (badge) { badge.className = "lc-badge lc-" + q; badge.textContent = (d.accuracyLabel ? d.accuracyLabel + " – " : "") + "within " + acc + " m"; }
-    var near = el.querySelector(".lc-near"); if (near) near.textContent = d.approxAddress || "—";
+    if (badge) { badge.className = "lc-badge lc-" + q; badge.textContent = viaWa ? "WhatsApp" + (d.live ? " live" : "") + " – " + (acc ? "within " + acc + " m" : "accuracy not shared") : (d.accuracyLabel ? d.accuracyLabel + " – " : "") + "within " + acc + " m"; }
+    var near = el.querySelector(".lc-near"); if (near) near.textContent = d.approxAddress || (viaWa && mode === "address" && inBox ? inBox : (viaWa ? "Shared on WhatsApp – tap Use closest address" : "—"));   // 21.6: WhatsApp points have no address of their own
     var map = el.querySelector(".lc-map"); if (map) map.href = "https://www.google.com/maps/search/?api=1&query=" + d.lat + "," + d.lng;
     var mvt = el.querySelector(".lc-moved-text"); if (mvt && mv) mvt.textContent = "The caller has moved about " + mLocDist(mv.moved) + " since this point (newer reading within " + mv.acc + " m).";
   };
@@ -44485,5 +44488,6 @@ function mLocWaSend(num) {
 <style id="hz-2105-css">/* 21.5 */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) #hz-ds-dlg .hz-locwa-bar{display:grid !important;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}html body #hz-ds-dlg .hz-locwa-q b{white-space:nowrap}</style>
 <style id="hz-2104-css">/* 21.4 (Sam): WhatsApp location button the same gold as SMS; SVG pins */html[data-theme][data-theme] body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) #m-pg-dispatch-newcall #m-nc-locwa-btn, html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) #m-pg-dispatch-newcall #m-nc-locwa-btn{background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000 !important;border:2px solid #000 !important;box-shadow:none !important;font-weight:800 !important}html body .hz-locreq-split .m-disp-btn{display:flex !important;align-items:center;justify-content:center;gap:6px;text-align:center}html body .hz-locreq-split .hz-pin{flex:0 0 auto;width:16px;height:16px;color:currentColor}</style>
 <script id="hz-pin-js">window.HZ_PIN_SVG = '<svg class="hz-pin" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>';</script>
+<style id="hz-2106-css">/* 21.6 (Sam: "fix bright yellow for visibility"): the caution line on the white Caller's location card is dark amber */html[data-theme] body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .lc-caution, html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .lc-caution{color:#8a4b00 !important;-webkit-text-fill-color:#8a4b00 !important;font-weight:600}</style>
 </body>
 </html>

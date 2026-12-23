@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.552"; window.M_BUILD = BUILD;
+  var BUILD = "9.553"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -9287,8 +9287,10 @@ var mLocReqTokensAll = [];
 setInterval(function() {
   var el = document.getElementById("m-nc-loc-age"); if (!el || !mLocLastAt) return;
   var s = Math.round((Date.now() - mLocLastAt) / 1000);
-  var txt = s < 10 ? "updating live" : s < 60 ? "last update " + s + "s ago" : "last update " + Math.round(s / 60) + " min ago";
-  el.textContent = "⏱ " + txt + (s > 120 ? " — the caller may have closed the page" : "");
+  var wa = typeof mLocLastData !== "undefined" && mLocLastData && mLocLastData.via === "wa";   // 21.6: WhatsApp points arrive one at a time
+  var txt = wa ? "received on WhatsApp " + (s < 60 ? s + "s ago" : Math.round(s / 60) + " min ago") + (mLocLastData.live ? " – live share" : "")
+              : s < 10 ? "updating live" : s < 60 ? "last update " + s + "s ago" : "last update " + Math.round(s / 60) + " min ago";
+  el.textContent = "⏱ " + txt + (!wa && s > 120 ? " — the caller may have closed the page" : "");
   el.style.color = s > 120 ? "#ffc84a" : "var(--gray)";
 }, 5000);
 // Show the coordinates the call will actually be posted with, so a dispatcher can sanity-check the
@@ -9400,13 +9402,14 @@ function mLocRender() {
   if (!el || !d || !d.lat) return;
   mLocStyle();
   var acc = d.accuracy || 0, q = acc <= 75 ? "good" : acc <= 150 ? "fair" : "poor", mv = mLocMovedInfo();
+  var viaWa = d.via === "wa"; if (viaWa && !acc) q = "fair";   // 21.6: WhatsApp often doesn't say how accurate the point is
   var mode = !mLocApplied ? "" : (mLocCoordsOnly ? "precise" : "address");
   var inBox = (document.getElementById("m-nc-address") || {}).value || "";
   var key = [mode, mLocBusy, !!mv, acc > 150, mLocMsg, inBox].join("|");
   var fill = function() {
     var badge = el.querySelector(".lc-badge");
-    if (badge) { badge.className = "lc-badge lc-" + q; badge.textContent = (d.accuracyLabel ? d.accuracyLabel + " – " : "") + "within " + acc + " m"; }
-    var near = el.querySelector(".lc-near"); if (near) near.textContent = d.approxAddress || "—";
+    if (badge) { badge.className = "lc-badge lc-" + q; badge.textContent = viaWa ? "WhatsApp" + (d.live ? " live" : "") + " – " + (acc ? "within " + acc + " m" : "accuracy not shared") : (d.accuracyLabel ? d.accuracyLabel + " – " : "") + "within " + acc + " m"; }
+    var near = el.querySelector(".lc-near"); if (near) near.textContent = d.approxAddress || (viaWa && mode === "address" && inBox ? inBox : (viaWa ? "Shared on WhatsApp – tap Use closest address" : "—"));   // 21.6: WhatsApp points have no address of their own
     var map = el.querySelector(".lc-map"); if (map) map.href = "https://www.google.com/maps/search/?api=1&query=" + d.lat + "," + d.lng;
     var mvt = el.querySelector(".lc-moved-text"); if (mvt && mv) mvt.textContent = "The caller has moved about " + mLocDist(mv.moved) + " since this point (newer reading within " + mv.acc + " m).";
   };
@@ -26255,5 +26258,6 @@ function mLocWaSend(num) {
 <style id="hz-2105-css">/* 21.5 */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) #hz-ds-dlg .hz-locwa-bar{display:grid !important;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}html body #hz-ds-dlg .hz-locwa-q b{white-space:nowrap}</style>
 <style id="hz-2104-css">/* 21.4 (Sam): WhatsApp location button the same gold as SMS; SVG pins */html[data-theme][data-theme] body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) #m-pg-dispatch-newcall #m-nc-locwa-btn, html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) #m-pg-dispatch-newcall #m-nc-locwa-btn{background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000 !important;border:2px solid #000 !important;box-shadow:none !important;font-weight:800 !important}html body .hz-locreq-split .m-disp-btn{display:flex !important;align-items:center;justify-content:center;gap:6px;text-align:center}html body .hz-locreq-split .hz-pin{flex:0 0 auto;width:16px;height:16px;color:currentColor}</style>
 <script id="hz-pin-js">window.HZ_PIN_SVG = '<svg class="hz-pin" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>';</script>
+<style id="hz-2106-css">/* 21.6 (Sam: "fix bright yellow for visibility"): the caution line on the white Caller's location card is dark amber */html[data-theme] body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .lc-caution, html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) .lc-caution{color:#8a4b00 !important;-webkit-text-fill-color:#8a4b00 !important;font-weight:600}</style>
 </body>
 </html>
