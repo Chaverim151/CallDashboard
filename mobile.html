@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.564"; window.M_BUILD = BUILD;
+  var BUILD = "9.565"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -6788,7 +6788,19 @@ function mOpenRigSolo() {
   mRigSolo = true; mDispViewCur = "rigs";   // one history step: home → Vehicle Status, so Back goes straight home
   mOpenDispatch(true);
 }
+function mCadAllowedNow() {   // 22.9: is the full CAD menu open to this member (the same rule as the CAD tile)?
+  try {
+    if (typeof hzIsAdminNow === "function" && hzIsAdminNow()) return true; if (typeof hzMyRoles === "function" && !hzMyRoles().length) return true;   /* roles not loaded yet */
+    if (window.HZ_TILE_DENY && Object.prototype.hasOwnProperty.call(window.HZ_TILE_DENY, "maps")) return !window.HZ_TILE_DENY.maps || (typeof hzCan === "function" && hzCan("calls.create"));
+    return typeof hzCan === "function" ? (hzCan("calls.manage") || hzCan("calls.create")) : true;
+  } catch (e) { return true; }
+}
 function mOpenDispatch(solo) {
+  if (!solo && !mCadAllowedNow()) {   // 22.9: no back door into the CAD menu
+    var sv = typeof mDispViewCur !== "undefined" ? mDispViewCur : "";
+    if (sv && sv !== "dash") { mRigSolo = true; solo = true; }
+    else { if (typeof mGoTo === "function") mGoTo("home"); return; }
+  }
   if (!solo && mRigSolo) { mRigSolo = false; mDispViewCur = "dash"; }   // the CAD console always opens on its own menu
   mGoTo("dispatch");
   mDispView(mDispViewCur || "dash");
@@ -25043,6 +25055,7 @@ function hzFuelDraw(r) {
     try {
       var r = { at: Date.now(), page: activeId(), call: "", pops: [], y: 0 };
       if (isPhone && typeof mNav !== "undefined" && mNav.stack && mNav.stack.length) r.key = mNav.stack[mNav.stack.length - 1];
+      if (isPhone && typeof mRigSolo !== "undefined" && mRigSolo) { r.solo = 1; r.soloView = typeof mDispViewCur !== "undefined" ? mDispViewCur : ""; }   // 22.9
       if (/dispatch-detail/.test(r.page) && typeof mDispSelectedCallId !== "undefined" && mDispSelectedCallId) r.call = mDispSelectedCallId;
       if (/service-detail/.test(r.page) && window.hzTkOpenId) r.tk = window.hzTkOpenId;   // 12.985: the open service ticket
       ["hz-ds-pop", "hz-eq-pop", "hz-av-pop", "hz-kb-pop"].forEach(function (id) { if (document.getElementById(id)) r.pops.push(id); });
@@ -25057,6 +25070,7 @@ function hzFuelDraw(r) {
       if (r.call && typeof mOpenDispatchCall === "function") mOpenDispatchCall(r.call);
       // 21.4 (Sam: "I was in the CAD menu when I updated – it just says CAD on top but doesn't show any of the buttons"): the CAD screen
       // reopens the normal way (as its tile does), and if its menu is still empty a moment later it is opened again.
+      else if (isPhone && r.solo && r.soloView && typeof mOpenDispatch === "function") { mRigSolo = true; mDispViewCur = r.soloView; mOpenDispatch(true); }   // 22.9: a CAD screen opened on its own comes back on its own
       else if (isPhone && r.key && /^dispatch($|\|)/.test(r.key) && typeof mOpenDispatch === "function") {
         mOpenDispatch(); var v = r.key.indexOf("|") > 0 ? r.key.split("|")[1] : "dash"; if (v !== "dash" && typeof mDispView === "function") mDispView(v);
         setTimeout(function () { try { var d = document.getElementById("m-disp-dash"), pg = document.getElementById("m-pg-dispatch");
