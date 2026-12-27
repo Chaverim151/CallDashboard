@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="23.5">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="23.8">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -3587,7 +3587,7 @@ document.addEventListener("error", function (e) {
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v23.5</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v23.8</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -6693,10 +6693,17 @@ function hzAccPlaceOpts(k, noOff, cadOk) {   // 12.572: every place for every ti
   if (d !== "p:tools" && k !== "tools") o.push(["p:tools", "🧰 In " + hzAccTileName("tools")]);
   if (cadOk && d !== "p:maps" && k !== "maps") o.push(["p:maps", "📁 In " + hzAccTileName("maps")]);
   Object.keys(HZ_ACC.folders).forEach(function(f) { if ("fld:" + f !== k) o.push(["f:" + f, (HZ_ACC.folders[f].icon || "📁") + " In " + HZ_ACC.folders[f].name]); });
+  // 23.7 (Sam: "nest any tile under any others"): inside any other tile – tapping that tile then opens a page with the tile itself first
+  var have = {}; o.forEach(function(x) { have[x[0]] = 1; });
+  (typeof HZ_TILES !== "undefined" ? HZ_TILES : []).concat(window.HZ_TILES_MORE || []).map(function(t) { return t.k; })
+    .filter(function(t, i, a) { return a.indexOf(t) === i && t !== k && !/^fld:/.test(t) && !have["g:" + t] && t !== "tools" && t !== "maps"; })
+    .map(function(t) { return ["t:" + t, "In " + hzAccTileName(t)]; })
+    .sort(function(a, b) { return a[1].localeCompare(b[1], undefined, { sensitivity: "base" }); })
+    .forEach(function(x) { o.push(x); });
   if (!noOff) o.push(["off", "🚫 Hidden"]); return o;
 }
 function hzAccIsOwnRule(k) { return typeof HZ_TILE_OWN_RULE !== "undefined" && !!HZ_TILE_OWN_RULE[k] && !hzAccGroupOf(k); }
-function hzAccPlaceNode(pl) { if (/^g:/.test(pl)) return pl.slice(2); if (/^f:/.test(pl)) return "fld:" + pl.slice(2); if (pl === "p:tools") return "tools"; if (pl === "p:maps") return "maps"; return ""; }
+function hzAccPlaceNode(pl) { if (/^t:/.test(pl)) return pl.slice(2); if (/^g:/.test(pl)) return pl.slice(2); if (/^f:/.test(pl)) return "fld:" + pl.slice(2); if (pl === "p:tools") return "tools"; if (pl === "p:maps") return "maps"; return ""; }
 function hzAccNodePlace(node, col) {   // where a tile / screen / folder ends up for this column (loops fall back to normal)
   var raw = /^fld:/.test(node) ? ((HZ_ACC.folders[node.slice(4)] || {}).parent || "home") : hzAccPlace(node, col);
   var def = /^fld:/.test(node) ? "home" : hzAccDefPlace(node);
@@ -7174,7 +7181,7 @@ function hzAccIcon(k) {   // the tile's own emoji, as members see it
 function hzAccPhoneHtml(r, col, small) {   // 12.572: any tile / screen / folder in any place
   var groups = (typeof HZ_TILE_GROUPS !== "undefined" ? HZ_TILE_GROUPS : {}), vcol = r === "admin" ? "admin" : col, boxes = {}, meta = {};
   var badge = function(k) { var L = hzAccLevel(k, vcol); return L === "change" ? "✏️" : L === "view" ? "👁" : L === "mixed" ? "◐" : ""; };
-  var boxOf = function(node) { if (groups[node] || node === "codes") return "g:" + node; if (node === "tools") return "p:tools"; if (node === "maps") return "p:maps"; if (/^fld:/.test(node)) return "f:" + node.slice(4); return ""; };
+  var boxOf = function(node) { if (groups[node] || node === "codes") return "g:" + node; if (node === "tools") return "p:tools"; if (node === "maps") return "p:maps"; if (/^fld:/.test(node)) return "f:" + node.slice(4); return boxes["t:" + node] ? "t:" + node : ""; };   // 23.8: "t:" = inside another tile
   var put = function(node, m) { var pl = hzAccNodePlace(node, vcol); meta[node] = m; (boxes[pl] = boxes[pl] || []).push(node); };
   (typeof HZ_TILES !== "undefined" ? HZ_TILES : []).forEach(function(t) {
     var k = t.k, own = hzAccIsOwnRule(k), isG = !!groups[k];
@@ -7194,10 +7201,11 @@ function hzAccPhoneHtml(r, col, small) {   // 12.572: any tile / screen / folder
   };
   var cellOf = function(node) {
     var m = meta[node], bx = boxOf(node), inside = bx ? (boxes[bx] || []).filter(function(c) { return shows(c); }) : [];
-    return { id: inside.length ? bx : "", i: m.i, n: m.n, b: m.b, rule: m.rule, p: m.p, g: m.grp || inside.length, items: inside.length ? inside : null, sub: m.sub };
+    return { k: node, id: inside.length ? bx : "", i: m.i, n: m.n, b: m.b, rule: m.rule, p: m.p, g: m.grp || inside.length, items: inside.length ? inside : null, sub: m.sub };
   };
   var open = HZ_ACC.prevOpen && (boxes[HZ_ACC.prevOpen] || []).some(function(c) { return shows(c); }) ? HZ_ACC.prevOpen : "";
   var cells = (boxes[open || "home"] || []).filter(function(c) { return shows(c); }).map(cellOf);
+  if (/^t:/.test(open) && meta[open.slice(2)]) { var sm = meta[open.slice(2)]; cells.unshift({ k: open.slice(2), id: "", i: sm.i, n: sm.n, b: sm.b, sub: "opens " + sm.n }); }   // 23.8: the tile itself first
   cells.sort(function(a, b) { return (b.g ? 1 : 0) - (a.g ? 1 : 0); });
   boxes[open] = open ? cells : boxes[open];
   var tileH = function(c) {
@@ -7206,10 +7214,15 @@ function hzAccPhoneHtml(r, col, small) {   // 12.572: any tile / screen / folder
       (c.items ? '<span>' + c.items.length + ' inside</span>' : c.sub ? '<span>' + hzAccEsc(c.sub) + '</span>' : '') + '</div>';
   };
   var now = new Date(), clock = ("0" + now.getHours()).slice(-2) + ":" + ("0" + now.getMinutes()).slice(-2);
-  var head = open ? '<div class="hz-acc-pfh"><button type="button" class="hz-acc-pbk" onclick="HZ_ACC.prevOpen=\'\';hzAccRender()">← Back</button><b>' + hzAccEsc(hzAccPlaceName(open).replace(/^\S+\s+(In|Inside)\s/, "")) + '</b></div>'
+  var head = open ? '<div class="hz-acc-pfh"><button type="button" class="hz-acc-pbk" onclick="HZ_ACC.prevOpen=\'\';hzAccRender()">← Back</button><b>' + hzAccEsc(/^t:/.test(open) ? hzAccTileName(open.slice(2)) : hzAccPlaceName(open).replace(/^\S+\s+(In|Inside)\s/, "")) + '</b></div>'
     : '<div class="hz-acc-pfh home"><b>' + hzAccEsc(hzAccLabel(r)) + '</b><span>home screen</span></div>';
-  var body = cells.length ? cells.map(tileH).join("") : '<div class="hz-acc-note">No tiles.</div>';
-  return '<div class="hz-acc-dev"><div class="hz-acc-scr"><div class="hz-acc-stat"><span>' + clock + '</span><i></i><span>📶 🔋</span></div>' + head +
+  var rowH = function(c) {   // 23.8: list view – the way the phone home screen shows tiles
+    return '<div class="hz-acc-prow' + (c.g ? ' g' : '') + '"' + (c.id ? ' role="button" tabindex="0" onclick="HZ_ACC.prevOpen=\'' + c.id + '\';hzAccRender()"' : '') + '>' +
+      '<em class="hz-acc-pi">' + (function() { if (c.k && !/^fld:/.test(c.k)) { var nd = hzAccNodes().filter(function(x) { return x.k === c.k; })[0]; var ih = nd ? hzAccCardIcon(nd) : ""; if (ih) return ih; } return hzAccEsc(c.i || ""); })() + '</em><span class="hz-acc-prt"><b>' + hzAccEsc(c.n) + '</b>' + (c.items ? '<small>' + c.items.length + ' inside</small>' : c.sub ? '<small>' + hzAccEsc(c.sub) + '</small>' : '') + '</span>' + (c.b ? '<i class="hz-acc-pb">' + c.b + '</i>' : '') + '<span class="hz-acc-pch">›</span></div>';
+  };
+  var body = cells.length ? cells.map(HZ_ACC.prevList ? rowH : tileH).join("") : '<div class="hz-acc-note">No tiles.</div>';
+  return '<div class="hz-acc-pvtog"><button type="button" class="hz-acc-btn sm' + (!HZ_ACC.prevList ? ' on' : '') + '" onclick="HZ_ACC.prevList=false;hzAccRender()">Grid</button><button type="button" class="hz-acc-btn sm' + (HZ_ACC.prevList ? ' on' : '') + '" onclick="HZ_ACC.prevList=true;hzAccRender()">List</button></div>' +
+    '<div class="hz-acc-dev' + (HZ_ACC.prevList ? ' list' : '') + '"><div class="hz-acc-scr"><div class="hz-acc-stat"><span>' + clock + '</span><i></i><span>📶 🔋</span></div>' + head +
     '<div class="hz-acc-phone">' + body + '</div><div class="hz-acc-homebar"></div></div></div>' +
     '<p class="hz-acc-note">Gold border = a group or folder (tap to see inside) – green = moved out of its usual group – dashed = shown by its own rule – ✏️ can edit – 👁 look only. Members can still reorder or hide tiles for themselves.</p>';
 }
@@ -7458,8 +7471,9 @@ function hzAccByRoleHtml() {
 window.hzAccByRoleHtml = hzAccByRoleHtml;
 // ✏️ rename a tile for everyone (moved here from the old Security ▸ Home Screen Tiles tab) — saved with 💾 Save
 function hzAccRename(k) {
-  var def = hzAccTileName(k), defName = ((typeof HZ_TILES !== "undefined" ? HZ_TILES : []).filter(function(t) { return t.k === k; })[0] || {}).l || k;
-  var defLine = typeof hzTileSubDefault === "function" ? hzTileSubDefault(k) : "";
+  var sdef = /^(tool|cad)-/.test(k) && typeof hzSubDef === "function" ? hzSubDef(k) : null;   // 23.7: screens can be renamed too
+  var def = sdef ? (sdef.l || k) : hzAccTileName(k), defName = sdef ? (sdef.l0 || sdef.l || k) : (((typeof HZ_TILES !== "undefined" ? HZ_TILES : []).filter(function(t) { return t.k === k; })[0] || {}).l || k);
+  var defLine = sdef ? (sdef.s0 || sdef.s || "") : (typeof hzTileSubDefault === "function" ? hzTileSubDefault(k) : "");
   var w = document.createElement("div"); w.className = "hz-dlg"; w.setAttribute("role", "dialog");
   w.innerHTML = '<div class="hz-dlg-box hz-acc-rn"><div class="hz-dlg-msg">Edit ' + hzAccEsc(def) + ' for everyone</div>' +
     '<label class="hz-acc-rnl">Name on the tile</label><input class="hz-dlg-in" id="hz-acc-rn-n" maxlength="40" value="' + hzAccEsc(HZ_ACC.names[k] || defName) + '">' +
@@ -8175,6 +8189,12 @@ function hzApplyTileNames(names, subs) {
     var t = l.closest("[data-sec]"), sec = t && t.getAttribute("data-sec"); if (!sec) return;
     if (!l.hasAttribute("data-hz-orig")) l.setAttribute("data-hz-orig", l.textContent);
     var n = String(names[sec] || "").trim(); l.textContent = n || l.getAttribute("data-hz-orig");
+  });
+  // 23.7: CAD menu rows (screens) can be renamed too – key "cad-<id>"
+  document.querySelectorAll("#m-disp-dash [data-hz-screen]").forEach(function(r) {
+    var k = "cad-" + r.getAttribute("data-hz-screen"), t = r.querySelector(".m-dash-t"), s = r.querySelector(".m-dash-s");
+    if (t) { if (!t.hasAttribute("data-hz-orig")) t.setAttribute("data-hz-orig", t.textContent); var nv = String(names[k] || "").trim(); t.textContent = nv || t.getAttribute("data-hz-orig"); }
+    if (s) { var sv = String(((subs === undefined ? window.HZ_TILE_SUBS_LIVE : subs) || {})[k] || "").trim(); if (!s.hasAttribute("data-hz-osub")) s.setAttribute("data-hz-osub", s.innerHTML); if (sv) s.textContent = sv; else s.innerHTML = s.getAttribute("data-hz-osub"); }
   });
   // 12.344 (Sam): the small line under a tile's name can be changed too (appdata/tileAccess.subs = { sec: "text" }); blank = built-in
   if (subs === undefined) subs = window.HZ_TILE_SUBS_LIVE; subs = subs || {};
@@ -23656,7 +23676,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "23.5";
+var DESKTOP_VERSION = "23.8";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -34788,7 +34808,7 @@ var HZ_TL_SVG = {"menu": "<svg class=\"hz-ti\" viewBox=\"0 0 24 24\" aria-hidden
 var HZ_TL_HIDE = { trans: true };   // 12.340 (Sam): Live Translator hidden for now — remove "trans" here to show it again (all its code is still in place)
 function hzTlMenu() {
   return HZ_TL_LIST.filter(function(t) { return !HZ_TL_HIDE[t[0]] && (typeof hzSubInParent !== "function" || hzSubInParent("tool-" + t[0])); }).map(function(t) {   // 9.94 / 12.570: screens moved out or hidden in Control & Access
-    return '<button class="hz-tl-item" onclick="hzTlGo(\'' + t[0] + '\')"><span class="hz-tl-ic">' + (HZ_TL_SVG[t[0]] || t[1]) + '</span><span><b>' + hzTlEsc(t[2]) + '</b><small>' + hzTlEsc(t[3]) + '</small></span><span class="hz-tl-chev">›</span></button>';
+    return '<button class="hz-tl-item" onclick="hzTlGo(\'' + t[0] + '\')"><span class="hz-tl-ic">' + (HZ_TL_SVG[t[0]] || t[1]) + '</span><span><b>' + hzTlEsc(typeof hzSubName === "function" ? hzSubName("tool-" + t[0], t[2]) : t[2]) + '</b><small>' + hzTlEsc(typeof hzSubLine === "function" ? hzSubLine("tool-" + t[0], t[3]) : t[3]) + '</small></span><span class="hz-tl-chev">›</span></button>';
   }).join("") + (typeof hzToolsExtraHtml === "function" ? hzToolsExtraHtml(hzTlEsc) : "") + '<div class="hz-tl-note hz-tl-disc">These are quick aids only. Follow NJ EMS protocols and medical control.</div>';
 }
 // one row of choices: [value, label]
@@ -38146,10 +38166,12 @@ function hzTileGroupOf(k) {
 }
 // ── 9.94 / 12.570 (Sam): SCREENS INSIDE A TILE — each can be pulled out as its own tile (normal place: inside its tile) ──
 // Built from the screens' own lists, so new ones show up by themselves. key = "<parent>-<screen>".
+function hzSubName(k, def) { var n = String(((window.HZ_TILE_NAMES_LIVE || {})[k]) || "").trim(); return n || def; }   // 23.7
+function hzSubLine(k, def) { var n = String(((window.HZ_TILE_SUBS_LIVE || {})[k]) || "").trim(); return n || def; }
 function hzSubList() {
   var out = [];
-  if (typeof HZ_TL_LIST !== "undefined") HZ_TL_LIST.forEach(function(t) { if (typeof HZ_TL_HIDE !== "undefined" && HZ_TL_HIDE[t[0]]) return; out.push({ k: "tool-" + t[0], parent: "tools", id: t[0], i: t[1], l: t[2], s: t[3] }); });
-  return out.concat(hzCadSubs());
+  if (typeof HZ_TL_LIST !== "undefined") HZ_TL_LIST.forEach(function(t) { if (typeof HZ_TL_HIDE !== "undefined" && HZ_TL_HIDE[t[0]]) return; out.push({ k: "tool-" + t[0], parent: "tools", id: t[0], i: t[1], l: hzSubName("tool-" + t[0], t[2]), s: hzSubLine("tool-" + t[0], t[3]), l0: t[2], s0: t[3] }); });
+  return out.concat(hzCadSubs().map(function(c) { return Object.assign({}, c, { l: hzSubName(c.k, c.l), s: hzSubLine(c.k, c.s), l0: c.l, s0: c.s }); }));
 }
 // 12.650 (Sam: "access a tile without having to go through another restricted tile — e.g. without going through the CAD"):
 // rows in the CAD menu tagged data-hz-screen="<id>" are screens too (key "cad-<id>", normal place: inside the CAD tile "maps").
@@ -38161,7 +38183,7 @@ function hzCadSubs() {
   var out = [];
   rows.forEach(function(r) {
     var id = r.getAttribute("data-hz-screen"), q = function(sel) { var e = r.querySelector(sel); return e ? e.textContent.replace(/\s+/g, " ").trim() : ""; };
-    out.push({ k: "cad-" + id, parent: "maps", id: id, i: q(".m-dash-ic") || "•", l: q(".m-dash-t") || id, s: r.getAttribute("data-hz-s") || q(".m-dash-s") });
+    out.push({ k: "cad-" + id, parent: "maps", id: id, i: q(".m-dash-ic") || "•", l: ((r.querySelector(".m-dash-t") || {}).getAttribute ? (r.querySelector(".m-dash-t").getAttribute("data-hz-orig") || q(".m-dash-t")) : "") || id, s: r.getAttribute("data-hz-s") || q(".m-dash-s") });
   });
   window.HZ_CAD_SUBS = out; return out;
 }
@@ -38276,7 +38298,7 @@ function hzNodeParent(node) {   // node: tile key, sub key, or "fld:<id>" → it
   if (/^fld:/.test(node)) { var f = ((HZ_ACCESS && HZ_ACCESS.folders) || {})[node.slice(4)] || {}; return f.parent || "home"; }
   return hzTilePlaceFor(node);
 }
-function hzPlaceNode(place) { if (/^g:/.test(place)) return place.slice(2); if (/^f:/.test(place)) return "fld:" + place.slice(2); if (/^p:/.test(place)) return place.slice(2); return ""; }
+function hzPlaceNode(place) { if (/^t:/.test(place)) return place.slice(2); if (/^g:/.test(place)) return place.slice(2); if (/^f:/.test(place)) return "fld:" + place.slice(2); if (/^p:/.test(place)) return place.slice(2); return ""; }
 function hzPlaceSafe(node, place) {   // no loops
   var seen = {}, cur = hzPlaceNode(place), n = 0;
   while (cur && n++ < 12) { if (cur === node || seen[cur]) return false; seen[cur] = 1; cur = hzPlaceNode(hzNodeParent(cur)); }
@@ -38350,7 +38372,7 @@ function hzTileFormatApply() {
     document.querySelectorAll('[data-hz-promo="' + k + '"]:not([data-hz-sub])').forEach(function(c) { if (!inPage(c) && wants.indexOf(c.parentNode) === -1) c.parentNode.removeChild(c); });
     others.forEach(function(place) {
       var want = hostOf(place);
-      if (!want) { if (/^(f:|p:)/.test(place)) { add(place, k, !hidden); elsewhere = true; } return; }   // a place not on this screen is skipped
+      if (!want) { if (/^(f:|p:|t:)/.test(place)) { add(place, k, !hidden); elsewhere = true; } return; }   // a place not on this screen is skipped
       var copy = want.querySelector('[data-hz-promo="' + k + '"]:not([data-hz-sub])');
       if (!copy) { copy = hzTileCopy(src, k); want.appendChild(copy); }
       copy.style.display = hidden ? "none" : ""; elsewhere = true;
@@ -38385,6 +38407,7 @@ function hzTileFormatApply() {
   });
   document.querySelectorAll("[data-hz-fld]").forEach(function(t) { if (!folders[t.getAttribute("data-hz-fld")] && !inPage(t)) t.parentNode.removeChild(t); });
   var items = {}; Object.keys(lists).forEach(function(pl) { if (/^f:/.test(pl)) items[pl.slice(2)] = lists[pl]; });
+  var tn = {}; Object.keys(lists).forEach(function(pl) { if (/^t:/.test(pl) && lists[pl].vis) tn[pl.slice(2)] = lists[pl]; }); window.HZ_TNEST = tn;   // 23.7
   window.HZ_FLD_ITEMS = items; window.HZ_TOOLS_EXTRA = lists["p:tools"] || [];
   window.HZ_CAD_EXTRA = lists["p:maps"] || []; try { hzCadExtraApply(); } catch (e) {}
   if (HZ_FLD_OPEN) hzFolderFill(HZ_FLD_OPEN);
@@ -38422,6 +38445,18 @@ function hzFolderPage() {   // one shared page for every folder, made from the V
 }
 function hzFolderFill(fid) {
   var pg = hzFolderPage(); if (!pg) return;
+  if (/^t:/.test(fid)) {   // 23.7: a tile with other tiles inside it
+    var pk = fid.slice(2), psrc = hzTileSrc(pk), ptl = pg.querySelector(".m-page-title, .page-title");
+    if (ptl) ptl.textContent = ((hzNodeInfo(pk) || {}).l) || "Tiles";
+    var pgr = pg.querySelector(".m-grid, .btn-grid"); if (!pgr) return; pgr.innerHTML = "";
+    if (psrc) { var self = hzTileCopy(psrc, pk); self.style.display = ""; self.setAttribute("data-hz-tnself", "1"); pgr.appendChild(self); }
+    ((window.HZ_TNEST || {})[pk] || []).forEach(function(k) {
+      if (/^fld:/.test(k)) { var ft = hzFolderTile(k.slice(4), pgr); if (ft) pgr.appendChild(ft); return; }
+      var sd = /^(tool|cad)-/.test(k) ? hzSubDef(k) : null; if (sd) { var st = hzSubTile(sd, pgr); if (st) pgr.appendChild(st); return; }
+      var src = hzTileSrc(k); if (!src || src.style.display === "none") return; pgr.appendChild(hzTileCopy(src, k));
+    });
+    return;
+  }
   var f = ((HZ_ACCESS && HZ_ACCESS.folders) || {})[fid] || {}, t = pg.querySelector(".m-page-title, .page-title"); if (t) t.textContent = (f.icon ? f.icon + " " : "") + (f.name || "Folder");
   var g = pg.querySelector(".m-grid, .btn-grid"); if (!g) return; g.innerHTML = "";
   ((window.HZ_FLD_ITEMS || {})[fid] || []).forEach(function(k) {
@@ -38436,6 +38471,14 @@ function hzFolderOpen(fid) {
   if (hzIsPhone() && typeof mGoTo === "function") mGoTo("hzfld"); else if (typeof showPage === "function") showPage("hzfld");
 }
 window.hzFolderOpen = hzFolderOpen;
+document.addEventListener("click", function(e) {   // 23.7
+  var t = e.target && e.target.closest ? e.target.closest(".m-tile[data-sec], .big-btn[data-sec]") : null; if (!t) return;
+  if (t.hasAttribute("data-hz-tnself") || window.HZ_TN_BYPASS) return;
+  var k = t.getAttribute("data-hz-promo") || t.getAttribute("data-sec"), l = (window.HZ_TNEST || {})[k];
+  if (!l || !l.length) return;
+  e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+  hzFolderOpen("t:" + k);
+}, true);
 (function() {
   var st = document.createElement("style");
   st.textContent = ".hz-promo-src{display:none !important}.hz-cad-hid{display:none !important}";
@@ -44596,10 +44639,12 @@ function mDdLocWaSend(num) {
    so nothing changes for members until something is changed here. Replaces the old Global table. */
 function hzAccNoEmo(t) { return String(t == null ? "" : t).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{25D0}-\u{25D3}\u{21A9}]/gu, "").replace(/\s+/g, " ").trim(); }   // 23.2
 function hzAccCardIcon(n) {   // 23.2: the icon the app itself uses (SVG), else nothing
-  if (n.sub) { var row = document.querySelector('[data-hz-screen="' + n.sub.id + '"]'), sv = row && row.querySelector("svg"); return sv ? '<span class="hz-acc-icsvg">' + sv.outerHTML + '</span>' : ""; }
+  if (n.sub) {   // 23.7: Tools screens use the Tools menu's own icon (HZ_TL_SVG); CAD screens their row's icon
+    if (n.sub.parent === "tools" && typeof HZ_TL_SVG !== "undefined" && HZ_TL_SVG[n.sub.id]) return '<span class="hz-acc-icsvg">' + HZ_TL_SVG[n.sub.id] + '</span>';
+    var row = document.querySelector('[data-hz-screen="' + n.sub.id + '"]'), sv = row && row.querySelector("svg"); return sv ? '<span class="hz-acc-icsvg">' + sv.outerHTML + '</span>' : ""; }
   var h = hzAccIconHtml(n.k); return /<svg|<img/.test(h) ? h : "";
 }
-function hzAccCardName(n) { return n.sub ? n.sub.l + " (in " + hzAccTileName(n.sub.parent) + ")" : (HZ_ACC.names[n.k] || hzAccTileName(n.k)); }
+function hzAccCardName(n) { return n.sub ? (HZ_ACC.names[n.k] || n.sub.l) + " (in " + hzAccTileName(n.sub.parent) + ")" : (HZ_ACC.names[n.k] || hzAccTileName(n.k)); }
 function hzAccCardInfo(n, r) {   // what this role gets for this tile, and what can be changed
   var k = n.k, sub = n.sub, own = !sub && typeof HZ_TILE_OWN_RULE !== "undefined" && HZ_TILE_OWN_RULE[k], grp = sub ? "" : hzAccGroupOf(k), isGrp = !sub && typeof HZ_TILE_GROUPS !== "undefined" && !!HZ_TILE_GROUPS[k];
   var never = own && typeof HZ_TILE_NEVER !== "undefined" && HZ_TILE_NEVER[k] || [];
@@ -44677,6 +44722,22 @@ function hzAccSpecHtml(n, ncol, roles) {   // 23.4: one cell per role column, li
   }).join("") + '</tr>';
 }
 // ── the cards ──
+function hzAccParentVis(pl, r) {   // 23.8: can this role see the place a tile is put in? (folders and groups show by themselves)
+  if (!pl || pl === "home" || /^f:/.test(pl) || /^g:/.test(pl)) return true;
+  var p = /^t:/.test(pl) ? pl.slice(2) : pl === "p:tools" ? "tools" : pl === "p:maps" ? "maps" : "";
+  if (!p) return true;
+  var n = hzAccNodes().filter(function(x) { return x.k === p; })[0];
+  if (!n) return true;
+  var I = hzAccCardInfo(n, r); return I.vis && !I.never;
+}
+function hzAccConflict(n, r) {   // "" or the name of the hidden tile it's stuck inside
+  var I = hzAccCardInfo(n, r); if (!I.vis || I.never) return "";
+  var pl = hzAccNodePlace(n.k, r); if (hzAccParentVis(pl, r)) return "";
+  return hzAccTileName(/^t:/.test(pl) ? pl.slice(2) : pl === "p:tools" ? "tools" : "maps");
+}
+function hzAccConflictsAll(roles) {
+  var out = []; hzAccNodes().forEach(function(n) { roles.forEach(function(r) { var c = hzAccConflict(n, r); if (c) out.push({ n: n, r: r, inn: c }); }); }); return out;
+}
 function hzAccCardsHtml() {
   hzAccMembersLoad();
   var roles = ((typeof hzTileGridRoles === "function") ? hzTileGridRoles() : hzAccRoles()).filter(function(r) { return r !== "admin"; }), ncol = roles.length + 1;
@@ -44686,6 +44747,11 @@ function hzAccCardsHtml() {
     '<button type="button" class="hz-acc-btn sm" onclick="HZ_ACC.allFolders=!HZ_ACC.allFolders;hzAccRender()">' + (HZ_ACC.allFolders ? '▾' : '▸') + ' Folder tiles (' + Object.keys(HZ_ACC.folders).length + ')</button></div>' +
     (HZ_ACC.allFolders ? '<div class="hz-acc-brsec">' + hzAccFoldersHtml() + '</div>' : '') +
     '<p class="hz-acc-note" style="margin:6px 0 12px">Admins always see every tile and can edit everything. The Responder column also covers every title (Captain, Chief…).</p>';
+  var cf = hzAccConflictsAll(roles);
+  var cfN = cf.map(function(c) { return c.n.k; }).filter(function(k, i, a) { return a.indexOf(k) === i; }).length;
+  if (cf.length) h += '<div class="hz-acc-cfbox"><b>' + cfN + ' tile' + (cfN === 1 ? ' is' : 's are') + ' visible to a role but placed inside a tile that role can\'t see</b> – they won\'t find it there. Pick another Tile location, or hide it for that role (marked in red below):' +
+    '<ul>' + (function() { var by = {}, order = []; cf.forEach(function(c) { if (!by[c.n.k]) { by[c.n.k] = { n: c.n, inn: c.inn, rs: [] }; order.push(c.n.k); } by[c.n.k].rs.push(hzAccLabel(c.r)); });
+      return order.map(function(k) { var c = by[k]; return '<li><a href="#" onclick="HZ_ACC.cardQ=\'' + hzAccEsc(hzAccCardName(c.n).toLowerCase()).replace(/'/g, "") + '\';var q=document.getElementById(\'hz-acc-cardq\');if(q)q.value=HZ_ACC.cardQ;hzAccCardFilter();return false">' + hzAccEsc(hzAccCardName(c.n)) + '</a> – inside ' + hzAccEsc(c.inn) + ', hidden for ' + hzAccEsc(c.rs.join(", ")) + '</li>'; }).join(""); })() + '</ul></div>';
   var head = '<tr><th class="hz-acc-l"></th>' + roles.map(function(r) { return '<th>' + hzAccEsc(hzAccLabel(r)) + '</th>'; }).join("") + '</tr>';
   h += nodes.map(function(x) {
     var n = x.n, k = n.k, ln = n.sub ? "" : (HZ_ACC.lines[k] || (typeof hzTileSubDefault === "function" ? hzTileSubDefault(k) : ""));
@@ -44708,12 +44774,13 @@ function hzAccCardsHtml() {
       var I = info[r], opts = hzAccPlaceOpts(k, true, hzAccCadOk(r)), v = I.place, ch = HZ_ACC.dirty.fmt[r + "|" + k];
       if (!opts.some(function(o) { return o[0] === v; })) opts = opts.concat([[v, hzAccPlaceName(v)]]);
       if (I.fixed && !n.sub && hzAccIsOwnRule(k)) return cell(r, '<select class="hz-acc-sel" disabled><option>Home screen</option></select>');
-      return cell(r, '<select class="hz-acc-sel' + (ch ? ' chg' : '') + '"' + (off(r) ? ' disabled' : '') + ' onchange="hzAccTileP(\'' + k + '\',\'' + r + '\',this.value)" aria-label="' + hzAccEsc(x.name + " – " + hzAccLabel(r) + " – tile location") + '">' +
+      var cfl = hzAccConflict(n, r);
+      return cell(r, (cfl ? '<div class="hz-acc-cfnote">' + hzAccEsc(cfl) + ' is hidden for this role – pick another place</div>' : '') + '<select class="hz-acc-sel' + (ch ? ' chg' : '') + (cfl ? ' hz-acc-cf' : '') + '"' + (off(r) ? ' disabled' : '') + ' onchange="hzAccTileP(\'' + k + '\',\'' + r + '\',this.value)" aria-label="' + hzAccEsc(x.name + " – " + hzAccLabel(r) + " – tile location") + '">' +
         opts.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + hzAccEsc(hzAccNoEmo(o[1]).replace(/^Own home tile$/, "Home screen").replace(/\s*\(usual\)$/, "")) + '</option>'; }).join("") + '</select>');
     }).join("") + '</tr>';
     return '<div class="hz-acc-card" data-name="' + hzAccEsc(x.name.toLowerCase()) + '"' + (q && x.name.toLowerCase().indexOf(q) === -1 ? ' style="display:none"' : '') + '>' +
       '<div class="hz-acc-cardh">' + (hzAccCardIcon(n) ? '<span class="hz-acc-bric">' + hzAccCardIcon(n) + '</span>' : '') + '<span class="hz-acc-tn">' + hzAccEsc(x.name) + '</span>' +
-      (n.sub ? '' : '<button type="button" class="hz-acc-tnedit" title="Change the name and the line under it, for everyone" onclick="hzAccRename(\'' + k + '\')">Rename</button>') + '</div>' +
+      ('<button type="button" class="hz-acc-tnedit" title="Change the name and the line under it, for everyone" onclick="hzAccRename(\'' + k + '\')">Rename</button>') + '</div>' +
       '<div class="hz-acc-cardscroll"><table class="hz-acc-t hz-acc-cardt">' + head + visRow + lvRow + locRow + hzAccSpecHtml(n, ncol, roles) + '</table></div></div>';
   }).join("");
   // permissions that don't belong to any tile (Admin screens and the like) keep their own card at the end
@@ -44786,6 +44853,17 @@ html body #hz-acc .hz-acc-spec-c .hz-acc-spec-plus{margin-left:0 !important}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD) #hz-acc .hz-acc-spec-c .hz-acc-note{text-align:center !important;margin:0 0 6px !important}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #hz-acc .hz-acc-card .hz-acc-cardt th,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #hz-acc .hz-acc-card .hz-acc-cardt td{border-bottom:none !important;border-top:1px solid rgba(212,160,23,.25) !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #hz-acc .hz-acc-card .hz-acc-cardt tr:first-child th{border-top:none !important;border-bottom:2px solid #d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #hz-acc .hz-acc-card .hz-acc-cardt tr:nth-child(2) th,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #hz-acc .hz-acc-card .hz-acc-cardt tr:nth-child(2) td{border-top:none !important}
 html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-card table.hz-acc-cardt tr th.hz-acc-l{border-bottom:none !important;border-top:1px solid rgba(212,160,23,.25) !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-card table.hz-acc-cardt tr:first-child th.hz-acc-l{border-top:none !important;border-bottom:2px solid #d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-card table.hz-acc-cardt tr:nth-child(2) th.hz-acc-l{border-top:none !important}
+html body #hz-acc .hz-acc-cfbox{border:2px solid #ff3b30;background:rgba(255,59,48,.1);color:#ff3b30;border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:.85rem}
+html body #hz-acc .hz-acc-cfbox ul{margin:6px 0 0 18px;padding:0}html body #hz-acc .hz-acc-cfbox a{color:#ff3b30;font-weight:700}
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #hz-acc .hz-acc-card .hz-acc-sel.hz-acc-cf{border:2px solid #ff3b30 !important;color:#ff3b30 !important;-webkit-text-fill-color:#ff3b30 !important}
+html body #hz-acc .hz-acc-cfnote{color:#ff3b30;font-size:.72rem;font-weight:700;margin:0 0 4px;white-space:normal !important;line-height:1.25}
+html body #hz-acc .hz-acc-pvtog{display:flex;gap:6px;margin:6px 0 8px}html body #hz-acc .hz-acc-pvtog .hz-acc-btn.on{background:#d4a017 !important;color:#000 !important}
+html body #hz-acc .hz-acc-dev.list .hz-acc-phone{display:flex !important;flex-direction:column;gap:6px}
+html body #hz-acc .hz-acc-prow{display:flex;align-items:center;gap:10px;background:#000;border:1.5px solid #d4a017;border-radius:10px;padding:8px 10px;color:#d4a017;cursor:default}
+html body #hz-acc .hz-acc-prow[role=button]{cursor:pointer}
+html body #hz-acc .hz-acc-prow .hz-acc-pi{font-style:normal;width:24px;text-align:center;display:flex;align-items:center;justify-content:center}html body #hz-acc .hz-acc-prow .hz-acc-pi svg{width:20px;height:20px;color:#d4a017;stroke:#d4a017}
+html body #hz-acc .hz-acc-prt{flex:1;display:flex;flex-direction:column;line-height:1.2}html body #hz-acc .hz-acc-prt b{font-family:'Oswald',sans-serif;letter-spacing:.04em;text-transform:uppercase;font-size:.8rem}
+html body #hz-acc .hz-acc-prt small{font-size:.66rem;color:#d4a017;opacity:.85}html body #hz-acc .hz-acc-pch{font-weight:800}
 html body #hz-acc .hz-acc-cardtop .hz-acc-in{background:#000 !important;color:#ffc84a !important;-webkit-text-fill-color:#ffc84a;border:1.5px solid #d4a017 !important;border-radius:8px;padding:7px 10px}
 html body #hz-acc .hz-acc-cardtop .hz-acc-in::placeholder{color:rgba(255,200,74,.55);-webkit-text-fill-color:rgba(255,200,74,.55)}
 </style>
@@ -44874,5 +44952,44 @@ window.hzForceUpdLoad = hzForceUpdLoad; window.hzForceUpdGo = hzForceUpdGo;
 #adm-force .hz-force-btn:disabled{opacity:.45;cursor:default}
 </style>
 <style id="hz-2305-css">/* 23.5 (Sam): Admin panel tabs – gold frame and text on black; the open one gold with black text */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #admin-tabbar .admin-tab{background:#000 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;border:2px solid #d4a017 !important;border-radius:10px !important;box-shadow:none !important;margin:0 0 8px !important;padding:9px 14px !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #admin-tabbar .admin-tab:hover{background:#1a1400 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #admin-tabbar .admin-tab.active{background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000 !important;border-color:#d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #admin-tabbar{gap:8px !important}</style>
+<script id="hz-nc-init-js">
+/* 23.6 / 9.568 (Sam: New Call "sometimes not red"): the New Call page could be shown without being set up – e.g. reopened after an
+   app update, or returned to from another screen – so the red outlines on Location / Patient / NOI, the highway question and
+   the "Enter a location" hint were missing until Back was pressed. Now, whenever the New Call page appears, it is set up if it
+   hasn't been yet, and the red outlines are always re-checked. */
+(function () {
+  if (typeof mGoTo !== "function" || typeof mOpenNewCallForm !== "function") return;
+  var inited = false, opening = false;
+  var _open = mOpenNewCallForm;
+  mOpenNewCallForm = function () { opening = true; try { return _open.apply(this, arguments); } finally { opening = false; inited = true; } };
+  window.mOpenNewCallForm = mOpenNewCallForm;
+  var _go = mGoTo;
+  mGoTo = function (page) {
+    var r = _go.apply(this, arguments);
+    if (page === "dispatch-newcall" && !opening) {
+      if (!inited) setTimeout(function () { if (!inited) mOpenNewCallForm(); }, 0);
+      else {
+        try { if (typeof mBindNcValidation === "function") mBindNcValidation(); } catch (e) {}
+        [30, 200, 500].forEach(function (ms) { setTimeout(function () { try { mNcValidateMarks(); } catch (e) {} }, ms); });
+      }
+    }
+    return r;
+  };
+  window.mGoTo = mGoTo;
+  // any other way the page becomes visible (screen restore after an update, Back from another screen)
+  var pg = document.getElementById("m-pg-dispatch-newcall");
+  if (pg && window.MutationObserver) {
+    var was = pg.classList.contains("active");
+    new MutationObserver(function () {
+      var now = pg.classList.contains("active");
+      if (now && !was && !opening) {
+        if (!inited) setTimeout(function () { if (!inited) mOpenNewCallForm(); }, 0);
+        else [30, 200, 500].forEach(function (ms) { setTimeout(function () { try { mNcValidateMarks(); } catch (e) {} }, ms); });
+      }
+      was = now;
+    }).observe(pg, { attributes: true, attributeFilter: ["class", "style"] });
+  }
+})();
+</script>
 </body>
 </html>
