@@ -12,7 +12,7 @@
   var W = function(l, o) { return new D(l, fix(o, false)); }; W.prototype = D.prototype; W.supportedLocalesOf = D.supportedLocalesOf; Intl.DateTimeFormat = W;
 })();
 </script>
-<meta name="hz-version" content="23.8">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
+<meta name="hz-version" content="24.1">  <!-- keep equal to DESKTOP_VERSION: the update banner compares this with the server -->
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -3587,7 +3587,7 @@ document.addEventListener("error", function (e) {
       <button class="back-btn" onclick="goHome()" style="padding:6px 10px;font-size:0.68rem">← Back</button>
       <div style="display:flex;flex-direction:column;min-width:0;line-height:1.1">
         <div class="page-title" style="font-size:0.8rem;letter-spacing:0.12em;color:var(--gold);text-shadow:0 0 16px rgba(var(--gold-rgb),0.4);white-space:nowrap"><svg class="hz-hs" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M4.5 19.5c0 2.2 2.6 2.8 6 2.8"/><rect x="10" y="20.6" width="4.4" height="3.2" rx="1.6" fill="currentColor" stroke="none"/></svg> DISPATCH</div>
-        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v23.8</span></div>
+        <div style="font-size:0.5rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(var(--gold-rgb),0.5);white-space:nowrap">MC OPS <span style="opacity:0.5">– v24.1</span></div>
       </div>
     </div>
     <!-- CENTER: Clock + Call Times on one line -->
@@ -7268,13 +7268,13 @@ function hzAccMembersLoad() {
   if (HZ_ACC.members) return;
   HZ_ACC.members = [];
   db.collection("users").get().then(function(q) {
-    var out = []; q.forEach(function(d) { var u = d.data() || {}; out.push({ uid: d.id, name: u.name || u.displayName || "", unit: u.unit || "", role: String(u.role || "").toLowerCase(), roles: (u.roles || []).map(function(r) { return String(r).toLowerCase(); }) }); });
+    var out = []; q.forEach(function(d) { var u = d.data() || {}; out.push({ uid: d.id, name: u.name || u.displayName || ((u.firstName || "") + " " + (u.lastName || "")).trim(), unit: u.unit || "", role: String(u.role || "").toLowerCase(), roles: (u.roles || []).map(function(r) { return String(r).toLowerCase(); }) }); });
     out.sort(function(a, b) { return String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }); });
     HZ_ACC.members = out; if (HZ_ACC.view === "members" || HZ_ACC.view === "cards") hzAccRender();
   }).catch(function(e) { HZ_ACC.members = []; var m = document.getElementById("hz-acc-msg"); if (m) { m.className = "form-msg error"; m.textContent = "Couldn't load members: " + e.message; } });
 }
 function hzAccMember(uid) { return (HZ_ACC.members || []).filter(function(m) { return m.uid === uid; })[0] || null; }
-function hzAccMemberLabel(uid) { var m = hzAccMember(uid); return m ? (m.unit ? m.unit + " – " : "") + (m.name || "") : uid; }
+function hzAccMemberLabel(uid) { var m = hzAccMember(uid); return m ? (m.unit && m.name ? m.unit + " – " + m.name : (m.unit || m.name || uid)) : uid; }   // 23.9: no dangling dash
 function hzAccRoleAllows(m, k) {
   if (m.role === "admin" || m.roles.indexOf("admin") !== -1) return true;
   var eff = hzAccExpand(hzAccTokens(k)), mine = m.roles;   // 12.568: the roles list only
@@ -23676,7 +23676,7 @@ function renderDDSidebarContent(call, ambulances, keepSection, unitCallMap) {
 
 <script>
 /* ═══ Dispatch console ported from mobile.html — identical logic, wide layout ═══ */
-var DESKTOP_VERSION = "23.8";
+var DESKTOP_VERSION = "24.1";
 // ── IT tickets: device details, gathered automatically and editable ──
 var M_IT_DEVELOPER_UNIT = "MC-16";
 function mDetectDevice() {
@@ -44385,7 +44385,7 @@ function hzRcTxt(h) { h = hzRcHrs(h); return h === 0.5 ? "30 min" : h % 1 ? Math
    new values become the starting point. */
 (function () {
   var SAVE_RE = /^\s*(💾\s*)?save(\s+changes?|\s+all)?\s*$/i;
-  function scopeOf(el) { if (!el || !el.closest) return null; return el.closest("#hz-ds-dlg") || el.closest("#edit-modal") || el.closest(".admin-section, .modal, [role=dialog]"); }
+  function scopeOf(el) { if (!el || !el.closest) return null; if (el.closest(".hz-dlg")) return null;   /* 24.1: small dialogs (Rename…) always show Save */ return el.closest("#hz-ds-dlg") || el.closest("#edit-modal") || el.closest(".admin-section, .modal, [role=dialog]"); }
   function tag(root) {
     (root || document).querySelectorAll("button").forEach(function (b) {
       if (b.__hzSv) return;
@@ -44699,26 +44699,26 @@ function hzAccMemCol(m, roles) {   // 23.4: the role column a member's Special A
   for (var i = 0; i < roles.length; i++) if (mine.indexOf(roles[i]) !== -1) return roles[i];
   return roles[0];
 }
-function hzAccSpecHtml(n, ncol, roles) {   // 23.4: one cell per role column, like the other rows
+function hzAccSpecHtml(n, ncol, roles) {   // 23.4 / 23.9: one cell per role column – each person one tidy line: name, level, remove
   var k = n.k, s = hzAccSpecPerms(k), users = hzAccSpecUsers(k), hasLv = s.P.length > 0, mem = HZ_ACC.members || [];
-  var sty = ' style="width:100% !important;max-width:none;display:block;margin:0 0 4px"';
-  var opts = function(cur, withNone) { return (withNone ? [["", "Remove"]] : []).concat([["hidden", "Hidden"], ["read", "Read-Only"], ["edit", "Edit"]]).map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + (o[0] === "edit" && !hasLv ? ' disabled' : '') + '>' + o[1] + (o[0] === "edit" && !hasLv ? ' (nothing to edit)' : '') + '</option>'; }).join(""); };
+  var opts = function(cur) { return [["hidden", "Hidden"], ["read", "Read-Only"], ["edit", "Edit"]].map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + (o[0] === "edit" && !hasLv ? ' disabled' : '') + '>' + o[1] + '</option>'; }).join(""); };
   var colOf = function(u) { var m = hzAccMember(u); return m ? hzAccMemCol(m, roles) : roles[0]; };
   return '<tr class="hz-acc-crow spec"><th class="hz-acc-l">Special Access</th>' + roles.map(function(r) {
     var mine = users.filter(function(u) { return colOf(u) === r; });
     var list = mine.map(function(u) {
-      var m = hzAccMember(u);
-      return '<div class="hz-acc-spec-li"><div class="hz-acc-spec-n">' + hzAccEsc(hzAccMemberLabel(u)) + '</div>' +
-        '<select class="hz-acc-sel hz-acc-sp-' + hzAccSpecOf(u, k) + '"' + sty + ' onchange="hzAccSpecSet(\'' + u + '\',\'' + k + '\',this.value)" aria-label="' + hzAccEsc(hzAccMemberLabel(u) + " – " + hzAccCardName(n)) + '">' + opts(hzAccSpecOf(u, k), true) + '</select></div>';
+      var lab = hzAccMemberLabel(u), st = hzAccSpecOf(u, k);
+      return '<div class="hz-acc-sp-row"><div class="hz-acc-sp-name" title="' + hzAccEsc(lab) + '">' + hzAccEsc(lab) + '</div>' +
+        '<div class="hz-acc-sp-line"><select class="hz-acc-sel hz-acc-sp-sel hz-acc-sp-' + st + '" onchange="hzAccSpecSet(\'' + u + '\',\'' + k + '\',this.value)" aria-label="' + hzAccEsc(lab + " – " + hzAccCardName(n)) + '">' + opts(st) + '</select>' +
+        '<button type="button" class="hz-acc-sp-x" title="Remove" aria-label="Remove ' + hzAccEsc(lab) + '" onclick="hzAccSpecSet(\'' + u + '\',\'' + k + '\',\'\')">✕</button></div></div>';
     }).join("");
     var id = k + "|" + r, adding = HZ_ACC.specAdd === id, uid = "hzsp-" + k.replace(/[^\w-]/g, "") + "-" + r.replace(/[^\w-]/g, "");
     var add = adding
-      ? '<div class="hz-acc-spec-add"><select class="hz-acc-sel" id="' + uid + '-u"' + sty + '><option value="">Pick a member</option>' + mem.filter(function(m) { return users.indexOf(m.uid) === -1 && hzAccMemCol(m, roles) === r; }).map(function(m) { return '<option value="' + m.uid + '">' + hzAccEsc((m.unit ? m.unit + " – " : "") + m.name) + '</option>'; }).join("") + '</select>' +
-        '<select class="hz-acc-sel" id="' + uid + '-v"' + sty + '>' + opts(hasLv ? "edit" : "read", false) + '</select>' +
-        '<div style="display:flex;gap:6px;justify-content:center"><button type="button" class="hz-acc-btn sm" onclick="hzAccSpecSet(document.getElementById(\'' + uid + '-u\').value,\'' + k + '\',document.getElementById(\'' + uid + '-v\').value)">Add</button>' +
-        '<button type="button" class="hz-acc-btn no sm" onclick="HZ_ACC.specAdd=\'\';hzAccRender()">Cancel</button></div>' + (!mem.length ? '<div class="hz-acc-note">Loading members…</div>' : '') + '</div>'
+      ? '<div class="hz-acc-sp-add"><select class="hz-acc-sel hz-acc-sp-sel" id="' + uid + '-u"><option value="">Pick a member</option>' + mem.filter(function(m) { return users.indexOf(m.uid) === -1 && hzAccMemCol(m, roles) === r; }).map(function(m) { return '<option value="' + m.uid + '">' + hzAccEsc(hzAccMemberLabel(m.uid)) + '</option>'; }).join("") + '</select>' +
+        '<div class="hz-acc-sp-line"><select class="hz-acc-sel hz-acc-sp-sel" id="' + uid + '-v">' + opts(hasLv ? "edit" : "read") + '</select>' +
+        '<button type="button" class="hz-acc-sp-ok" onclick="hzAccSpecSet(document.getElementById(\'' + uid + '-u\').value,\'' + k + '\',document.getElementById(\'' + uid + '-v\').value)">Add</button>' +
+        '<button type="button" class="hz-acc-sp-x" title="Cancel" aria-label="Cancel" onclick="HZ_ACC.specAdd=\'\';hzAccRender()">✕</button></div>' + (!mem.length ? '<div class="hz-acc-note">Loading members…</div>' : '') + '</div>'
       : '<button type="button" class="hz-acc-btn sm hz-acc-spec-plus" onclick="HZ_ACC.specAdd=\'' + id + '\';hzAccRender()">+ Add</button>';
-    return '<td class="hz-acc-c hz-acc-spec-c">' + (list || '<div class="hz-acc-note">Nobody</div>') + add + '</td>';
+    return '<td class="hz-acc-c hz-acc-spec-c">' + (list || (adding ? '' : '<div class="hz-acc-note">Nobody</div>')) + add + '</td>';
   }).join("") + '</tr>';
 }
 // ── the cards ──
@@ -44864,6 +44864,8 @@ html body #hz-acc .hz-acc-prow[role=button]{cursor:pointer}
 html body #hz-acc .hz-acc-prow .hz-acc-pi{font-style:normal;width:24px;text-align:center;display:flex;align-items:center;justify-content:center}html body #hz-acc .hz-acc-prow .hz-acc-pi svg{width:20px;height:20px;color:#d4a017;stroke:#d4a017}
 html body #hz-acc .hz-acc-prt{flex:1;display:flex;flex-direction:column;line-height:1.2}html body #hz-acc .hz-acc-prt b{font-family:'Oswald',sans-serif;letter-spacing:.04em;text-transform:uppercase;font-size:.8rem}
 html body #hz-acc .hz-acc-prt small{font-size:.66rem;color:#d4a017;opacity:.85}html body #hz-acc .hz-acc-pch{font-weight:800}
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-sp-row{text-align:left;margin:0 0 8px;padding:0 0 8px;border-bottom:1px solid rgba(212,160,23,.18)}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-sp-row:last-of-type{border-bottom:none}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-sp-name{color:#ffc84a !important;-webkit-text-fill-color:#ffc84a;font-weight:700;font-size:.78rem;margin:0 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-sp-line{display:flex !important;gap:6px;align-items:center}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-sp-line .hz-acc-sp-sel{flex:1 1 auto !important;width:auto !important;min-width:0 !important;max-width:none !important;margin:0 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-sp-add{text-align:left;display:flex !important;flex-direction:column;gap:6px;margin-top:2px}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-sp-add > .hz-acc-sp-sel{width:100% !important;max-width:none !important;margin:0 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-sp-x{flex:0 0 30px;height:30px;border-radius:8px;border:1.5px solid rgba(212,160,23,.6) !important;background:#000 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017;font-weight:800;cursor:pointer;padding:0 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-sp-x:hover{border-color:#ff3b30 !important;color:#ff3b30 !important;-webkit-text-fill-color:#ff3b30}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF) #hz-acc .hz-acc-sp-ok{flex:0 0 auto;height:30px;border-radius:8px;border:none !important;background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000;font-weight:800;padding:0 12px !important;cursor:pointer}
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) #hz-acc .hz-acc-card table.hz-acc-cardt tr:first-child th,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG) #hz-acc .hz-acc-card table.hz-acc-cardt tr:first-child th.hz-acc-l{border-bottom:1px solid rgba(212,160,23,.25) !important;box-shadow:none !important}   /* 24.1 (Sam): the line under the role names is not bold */
 html body #hz-acc .hz-acc-cardtop .hz-acc-in{background:#000 !important;color:#ffc84a !important;-webkit-text-fill-color:#ffc84a;border:1.5px solid #d4a017 !important;border-radius:8px;padding:7px 10px}
 html body #hz-acc .hz-acc-cardtop .hz-acc-in::placeholder{color:rgba(255,200,74,.55);-webkit-text-fill-color:rgba(255,200,74,.55)}
 </style>
