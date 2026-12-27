@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.566"; window.M_BUILD = BUILD;
+  var BUILD = "9.567"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -26346,5 +26346,51 @@ function mDdLocWaSend(num) {
 <style id="hz-2203c-css">/* 22.3 */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-locreq-split.hz-dd-split .m-disp-btn{background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000 !important;border:2px solid #000 !important;border-radius:10px !important;box-shadow:none !important;font-weight:800 !important;font-size:0.82rem !important;cursor:pointer;margin-top:10px}html body .hz-dd-via{color:#d4a017;font-weight:700;font-size:0.8rem;margin-bottom:4px}</style>
 <style id="hz-2204-css">/* 22.4: the two waiting status boxes – red text, no emoji */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) #m-nc-loc-status .hz-ls-red{color:#ff3b30 !important;-webkit-text-fill-color:#ff3b30 !important;font-weight:600}</style>
 <style id="hz-2208-css">/* 22.8: bell panel "Clear all" / "Close" bigger */html body:not(#hzA):not(#hzB):not(#hzC) #hz-bell-panel .hz-bell-h{flex-wrap:wrap;gap:8px}html body:not(#hzA):not(#hzB):not(#hzC) #hz-bell-panel .hz-bell-h > span:last-child{display:flex;gap:8px;white-space:nowrap}html body:not(#hzA):not(#hzB):not(#hzC) #hz-bell-panel .hz-bell-h button{font-size:1.05rem !important;padding:10px 18px !important;min-height:46px !important;border-width:2px !important;border-radius:10px !important;margin-left:0 !important}</style>
+<script id="hz-force-upd-js">
+/* 23.3 (Sam: "force updates to all users besides dispatchers"): Admin ▸ Security ▸ Force Update writes
+   appdata/appVersion.force = { mobile, desktop, at, by }. Every signed-in app that is older than that and whose member is not a
+   Dispatcher updates by itself: a 5-second notice, then the same reload the blue bar does (the open screen comes back).
+   It waits while a form, sheet or pop-up is open (checks again every 10 s). Dispatchers keep the blue bar only, so a call is never
+   interrupted. An app opened later on an old version picks it up as soon as it's signed in. */
+(function () {
+  var isPhone = /mobile\.html/.test(location.pathname), key = isPhone ? "mobile" : "desktop";
+  function mine() { try { return isPhone ? String(window.M_BUILD || "") : ((document.querySelector('meta[name="hz-version"]') || {}).content || (typeof DESKTOP_VERSION !== "undefined" ? DESKTOP_VERSION : "")); } catch (e) { return ""; } }
+  function newer(a, b) { var x = String(a || "").split(".").map(Number), y = String(b || "").split(".").map(Number); for (var i = 0; i < Math.max(x.length, y.length); i++) { var p = x[i] || 0, q = y[i] || 0; if (p !== q) return p > q; } return false; }
+  function isDispatcher() { try { var r = typeof hzMyRoles === "function" ? hzMyRoles() : []; return r.indexOf("dispatcher") !== -1; } catch (e) { return true; } }
+  function busy() { return !!document.querySelector("#hz-ds-dlg, .m-disp-sheet.open, .m-modal-overlay.open, .m-sheet.open, .modal-overlay.open, .hz-dialog-overlay, input:focus, textarea:focus"); }
+  var unsub = null, target = "", timer = null, going = false;
+  function go() {
+    if (going || !target) return;
+    if (busy()) { clearTimeout(timer); timer = setTimeout(go, 10000); return; }
+    going = true;
+    var n = document.createElement("div"); n.id = "hz-force-note";
+    n.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:2147483000;background:#0b5cad;color:#fff;font:700 0.95rem/1.35 Arial,sans-serif;text-align:center;padding:14px 12px calc(14px + env(safe-area-inset-top,0px));";
+    var left = 5; n.textContent = "Updating to the latest version (v" + target + ") in " + left + "…"; document.body.appendChild(n);
+    var iv = setInterval(function () {
+      left--; if (left > 0) { n.textContent = "Updating to the latest version (v" + target + ") in " + left + "…"; return; }
+      clearInterval(iv); n.textContent = "Updating…";
+      var p = new URLSearchParams(location.search); p.set("v", target); p.set("t", String(Date.now()));
+      try { if (window.hzResumeSave) hzResumeSave(); } catch (e) {}
+      location.replace(location.pathname + "?" + p.toString() + location.hash);
+    }, 1000);
+  }
+  function consider(f) {
+    var v = f && f[key]; if (!v || !newer(v, mine())) return;
+    if (typeof hzMyRoles === "function" && !hzMyRoles().length) return;   // roles not loaded yet – the next tick tries again
+    if (isDispatcher()) return;   // dispatchers: the blue bar only
+    target = v; clearTimeout(timer); timer = setTimeout(go, 1500);
+  }
+  var last = null;
+  function listen() {
+    try {
+      if (unsub || typeof db === "undefined" || typeof firebase === "undefined" || !firebase.auth().currentUser) return;
+      unsub = db.collection("appdata").doc("appVersion").onSnapshot(function (s) { last = s.exists ? (s.data() || {}).force : null; consider(last); }, function () { unsub = null; });
+    } catch (e) { unsub = null; }
+  }
+  setInterval(function () { listen(); if (last && !target) consider(last); }, 5000);
+  window.hzForceUpdConsider = consider;   // (used by the test)
+  window.hzForceUpdState = function () { return { target: target, mine: mine(), dispatcher: isDispatcher() }; };
+})();
+</script>
 </body>
 </html>
