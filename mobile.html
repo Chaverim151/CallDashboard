@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.570"; window.M_BUILD = BUILD;
+  var BUILD = "9.571"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -19993,7 +19993,8 @@ function hzSubTile(sd, grid) {   // a tile for a pulled-out screen, made like th
   t.classList.remove("hz-promo-src", "hz-more-x"); t.removeAttribute("data-hz-grp-hid"); t.removeAttribute("data-hz-fld"); t.style.display = "";
   t.setAttribute("data-hz-promo", sd.k); t.setAttribute("data-hz-sub", sd.k); t.setAttribute("data-sec", sd.k); t.setAttribute("onclick", "hzSubOpen('" + sd.k + "')");
   var ic = t.querySelector(".m-tile-icon, .btn-icon"), lb = t.querySelector(".m-tile-label, .btn-label"), sb = t.querySelector(".m-tile-sub, .btn-sub");
-  if (ic) ic.textContent = sd.i || "•"; if (lb) lb.textContent = sd.l; if (sb) sb.textContent = sd.s || "";
+  var svg = sd.parent === "tools" && typeof HZ_TL_SVG !== "undefined" && HZ_TL_SVG[sd.id] ? HZ_TL_SVG[sd.id] : (function() { var r = document.querySelector('[data-hz-screen="' + sd.id + '"] svg'); return r ? r.outerHTML : ""; })();   // 24.2
+  if (ic) { if (svg) ic.innerHTML = svg; else ic.textContent = sd.i || "•"; } if (lb) lb.textContent = sd.l; if (sb) sb.textContent = sd.s || "";
   return t;
 }
 function hzSubOpen(k) {
@@ -26458,6 +26459,38 @@ function mDdLocWaSend(num) {
       was = now;
     }).observe(pg, { attributes: true, attributeFilter: ["class", "style"] });
   }
+})();
+</script>
+<script id="hz-sub-keep-js">
+/* 24.2 (Sam: "renaming tiles is still broken" / "audit subtitle edit and save and display"): a tile's new name or small line
+   (Admin ▸ Security ▸ Tiles ▸ Rename) was put on the tile once, but tiles whose line is kept up to date by the app (Availability
+   "1 of 6 answered", Vehicles, Service Tickets…) wrote their own line straight back, and copies made later (home-screen copies,
+   tiles inside folders or other tiles) could miss it. Now the admin's name and line are kept on every copy of the tile,
+   whenever anything redraws it. Clearing it in Rename goes back to the app's own line (live counts again). */
+(function () {
+  var tm = null, busy = false;
+  function keyOf(el) { var t = el.closest("[data-sec]"); return t ? (t.getAttribute("data-hz-sub") || t.getAttribute("data-sec")) : ""; }
+  function keep() {
+    if (busy) return; busy = true;
+    try {
+      var subs = window.HZ_TILE_SUBS_LIVE || {}, names = window.HZ_TILE_NAMES_LIVE || {};
+      document.querySelectorAll(".m-tile[data-sec] .m-tile-sub, .big-btn[data-sec] .btn-sub").forEach(function (l) {
+        var v = String(subs[keyOf(l)] || "").trim(); if (!v) return;
+        if (l.textContent !== v) { if (l.getAttribute("data-hz-cust") !== l.textContent) l.setAttribute("data-hz-osub", l.innerHTML); l.textContent = v; l.setAttribute("data-hz-cust", v); }
+      });
+      document.querySelectorAll(".m-tile[data-sec] .m-tile-label, .big-btn[data-sec] .btn-label").forEach(function (l) {
+        var v = String(names[keyOf(l)] || "").trim(); if (!v) return;
+        if (l.textContent !== v) { if (!l.hasAttribute("data-hz-orig")) l.setAttribute("data-hz-orig", l.textContent); l.textContent = v; }
+      });
+    } finally { busy = false; }
+  }
+  window.hzSubKeep = keep;
+  var obs = new MutationObserver(function () { if (busy) return; clearTimeout(tm); tm = setTimeout(keep, 60); });
+  function start() { keep(); obs.observe(document.body, { childList: true, subtree: true, characterData: true }); }
+  if (document.readyState !== "loading") start(); else document.addEventListener("DOMContentLoaded", start);
+  // after a rename is saved / loaded, apply straight away
+  var _ap = window.hzApplyTileNames;
+  if (typeof _ap === "function") { window.hzApplyTileNames = hzApplyTileNames = function () { var r = _ap.apply(this, arguments); setTimeout(keep, 0); return r; }; }
 })();
 </script>
 </body>
