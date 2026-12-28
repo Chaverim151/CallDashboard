@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.576"; window.M_BUILD = BUILD;
+  var BUILD = "9.577"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -6796,9 +6796,9 @@ function mOpenRigSolo() {
 }
 function mCadAllowedNow() {   // 22.9: is the full CAD menu open to this member (the same rule as the CAD tile)?
   try {
-    if (typeof hzIsAdminNow === "function" && hzIsAdminNow()) return true; if (typeof hzMyRoles === "function" && !hzMyRoles().length) return true;   /* roles not loaded yet */ var hzMo = typeof hzMyTileOverride === "function" ? hzMyTileOverride("maps") : ""; if (hzMo) return hzMo !== "off";   /* 23.1: Special Access for this member */
-    if (window.HZ_TILE_DENY && Object.prototype.hasOwnProperty.call(window.HZ_TILE_DENY, "maps")) return !window.HZ_TILE_DENY.maps || (typeof hzCan === "function" && hzCan("calls.create"));
-    return typeof hzCan === "function" ? (hzCan("calls.manage") || hzCan("calls.create")) : true;
+    if (typeof hzMyRoles === "function" && !hzMyRoles().length) return true;   /* roles not loaded yet */ var hzMo = typeof hzMyTileOverride === "function" ? hzMyTileOverride("maps") : ""; if (hzMo) return hzMo !== "off";   /* 23.1: Special Access for this member */
+    if (window.HZ_TILE_DENY && Object.prototype.hasOwnProperty.call(window.HZ_TILE_DENY, "maps")) return !window.HZ_TILE_DENY.maps || (typeof hzCanTile === "function" && hzCanTile("calls.create"));
+    return typeof hzCanTile === "function" ? (hzCanTile("calls.manage") || hzCanTile("calls.create")) : true;
   } catch (e) { return true; }
 }
 function mOpenDispatch(solo) {
@@ -19832,6 +19832,12 @@ function hzCan(k) {
   var list = hzPermRoles(k);
   return mine.some(function(r) { return list.indexOf(r) !== -1; });
 }
+function hzCanTile(k) {   // 24.9 (Sam): seeing / opening a tile follows roles + Special Access only - being an Admin doesn't count
+  var mine = hzMyRoles().filter(function(r) { return r !== "admin"; });
+  var ov = hzMyOverride(k); if (ov) return ov === "allow";
+  var list = hzPermRoles(k);
+  return mine.some(function(r) { return list.indexOf(r) !== -1; });
+}
 function hzIsAdminNow() { return hzMyRoles().indexOf("admin") !== -1; }
 // The Admin tabs this member may open ([] = no Admin panel). Admins: every tab.
 function hzAdminTabsFor() {
@@ -19848,9 +19854,9 @@ function hzAdminTabsFor() {
 // tile (before that the tile grid decides, exactly as before).
 var HZ_TILE_PERMS = { education: ["education.view"], newcall: ["calls.create"], equip: ["equip.use"] };   // 12.569: the CAD tile follows its place (Hidden / View only / Change), not calls.manage
 function hzTilePermOk(sec) {
-  var ps = HZ_TILE_PERMS[sec]; if (!ps || hzIsAdminNow()) return true;
+  var ps = HZ_TILE_PERMS[sec]; if (!ps) return true;   // 24.9: no Admin pass
   if (!ps.some(hzAccessSaved)) return true;
-  return ps.some(hzCan);
+  return ps.some(hzCanTile);
 }
 // Re-apply everything on the home screen that depends on permissions (after Control & Access changes)
 // 12.602 (Sam: "allow me to control the individual subpanels as well"): the sections inside an Admin screen.
@@ -26495,5 +26501,24 @@ function mDdLocWaSend(num) {
 })();
 </script>
 <style id="hz-2408-css">/* 24.9 (Sam): only the confirm button "Put <rig> back in service" (after the notes) is green */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .m-rig-btn.in.hz-rig-in-go{background:#34c759 !important;color:#000 !important;-webkit-text-fill-color:#000 !important;border:2px solid #34c759 !important;font-weight:800 !important}</style>
+<script id="hz-2409-tiles-js">
+/* 24.9 (Sam): tiles follow roles + Special Access only - the Admin status gives no extra tiles */
+(function () {
+  var orig = hzApplyTileAccess;
+  hzApplyTileAccess = function (isAdmin, roles) {
+    orig(false, roles);
+    if (!isAdmin) return;
+    var mine = (roles || []).map(function (r) { return String(r).toLowerCase(); }).filter(function (r) { return r && r !== "admin"; });
+    (typeof HZ_TILES !== "undefined" ? HZ_TILES : []).forEach(function (t) {
+      if (HZ_TILE_ACCESS && Array.isArray(HZ_TILE_ACCESS[t.k])) return;   /* saved: done above */
+      var ok = mine.some(function (r) { return hzTileDefault(t.k, r); });
+      if (ok && typeof hzTilePermOk === "function" && !hzTilePermOk(t.k)) ok = false;
+      window.HZ_TILE_DENY = window.HZ_TILE_DENY || {}; window.HZ_TILE_DENY[t.k] = !ok;
+      document.querySelectorAll('.m-tile[data-sec="' + t.k + '"], .big-btn[data-sec="' + t.k + '"]').forEach(function (e) { e.style.display = ok ? "" : "none"; });
+    });
+  };
+  window.hzApplyTileAccess = hzApplyTileAccess;
+})();
+</script>
 </body>
 </html>
