@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.582"; window.M_BUILD = BUILD;
+  var BUILD = "9.583"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -8373,7 +8373,7 @@ function mTicketHistoryHtml(t) {
   var h = (t.history || []).slice().sort(function(a,b){ return (a.at||"").localeCompare(b.at||""); });
   if (!h.length) return '<div style="color:var(--gray);font-size:0.8rem">No activity yet.</div>';
   var icons = { reminder:"⏰", created:"🆕", accepted:"✋", assigned:"👔", reassigned:"👔", unassigned:"↩️", status:"🔁", resolved:"•", comment:"💬" };
-  var labels = { reminder:"Reminder sent", created:"Submitted", accepted:"Accepted", assigned:"Assigned", reassigned:"Reassigned", unassigned:"Unassigned", status:"Status changed", resolved:"Completed", comment:"Comment" };
+  var labels = { reminder:"Reminder sent", created:"Submitted", accepted:"Accepted", assigned:"Assigned", reassigned:"Reassigned", unassigned:"Unassigned", status:"Status changed", resolved:"Completed", comment:"Comment", edited:"Edited" };
   return h.map(function(e) {
     var d = e.at ? new Date(e.at) : null;
     var when = d ? d.toLocaleDateString([], {month:"short",day:"numeric"}) + " " + d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",hour12:false}) : "";
@@ -26537,5 +26537,76 @@ document.addEventListener("input", function (e) { if (e.target && e.target.id ==
 </script>
 <style id="hz-2503-css">/* 25.3 (Sam): Request Location buttons a little smaller, "Request Location" on one line */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-locreq-split .m-disp-btn{padding:8px 6px !important;min-height:0 !important;gap:4px !important;font-size:0.8rem !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-locreq-split .hz-lr-ic .hz-pin,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-locreq-split .hz-lr-ic svg{width:20px !important;height:20px !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-locreq-split .hz-lr-t{line-height:1.25 !important;font-size:0.8rem !important}</style>
 <style id="hz-2503b-css">/* 25.3 (Sam): back-in-service notes box black with gold border and gold text; ticket activity log lines gold; tags gold with black text */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) textarea#m-rig-innotes{background:#000 !important;background-color:#000 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;border:2px solid #d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) textarea#m-rig-innotes::placeholder{color:rgba(212,160,23,0.6) !important;-webkit-text-fill-color:rgba(212,160,23,0.6) !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-tk-logrow{border-bottom:1px solid #d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-tag,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-tag.me,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-tagged{background:#d4a017 !important;color:#000 !important;-webkit-text-fill-color:#000 !important;border:1px solid #d4a017 !important}</style>
+<script id="hz-2603-tkedit-js">
+/* 26.3 (ticket #144; Sam: "only the person who submitted the ticket can edit the comments and notes in the initial ticket"):
+   the submitter (only) gets Edit on the Details box: title + details. The change is saved with an "Edited" line in the Activity Log. */
+(function () {
+  var CUR = { id: "", t: null };
+  function myUid() { try { if (firebase.auth().currentUser) return firebase.auth().currentUser.uid; } catch (e) {} try { if (typeof mCurrentUser !== "undefined" && mCurrentUser && mCurrentUser.uid) return mCurrentUser.uid; } catch (e) {} try { if (typeof currentUser !== "undefined" && currentUser && currentUser.uid) return currentUser.uid; } catch (e) {} return ""; }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  ["renderTicketDetail", "mRenderTicketDetail"].forEach(function (fn) {
+    var orig = window[fn]; if (typeof orig !== "function") return;
+    window[fn] = function (id, t) { CUR = { id: id, t: t }; var r = orig.apply(this, arguments); setTimeout(hzTkEditPlace, 0); return r; };
+  });
+  function canEdit() { var t = CUR.t; return !!(t && CUR.id && t.category !== "erv" && t.submittedByUid && t.submittedByUid === myUid()); }
+  function hzTkEditPlace() {
+    if (!canEdit()) return;
+    ["detail-content", "m-tk-detail-content"].forEach(function (cid) {
+      var box = document.getElementById(cid); if (!box || box.querySelector(".hz-tk-editbtn")) return;
+      var head = null;
+      box.querySelectorAll(".hz-tk-box h4, .hz-tk-box > div").forEach(function (el) { if (!head && /^\s*Details\s*$/i.test(el.textContent)) head = el; });
+      if (!head) return;
+      var b = document.createElement("button"); b.type = "button"; b.className = "hz-tk-editbtn"; b.textContent = "✎ Edit";
+      b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); hzTkEditOpen(); };
+      head.style.display = "flex"; head.style.alignItems = "center"; head.style.justifyContent = "space-between"; head.appendChild(b);
+    });
+  }
+  window.hzTkEditPlace = hzTkEditPlace;
+  ["detail-content", "m-tk-detail-content"].forEach(function (cid) {
+    var tryObs = function () {
+      var el = document.getElementById(cid); if (!el) return;
+      new MutationObserver(function () { if (canEdit() && !el.querySelector(".hz-tk-editbtn")) hzTkEditPlace(); }).observe(el, { childList: true, subtree: true });
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tryObs); else tryObs();
+  });
+  function hzTkEditOpen() {
+    if (!canEdit()) return;
+    var t = CUR.t, id = CUR.id;
+    var wrap = document.createElement("div"); wrap.className = "hz-dlg"; wrap.setAttribute("role", "dialog");
+    wrap.innerHTML = '<div class="hz-dlg-box" style="max-width:520px;width:92vw;text-align:left">' +
+      '<div class="hz-dlg-msg" style="text-align:left;font-weight:700">Edit your request</div>' +
+      '<div class="hz-tke-l">Title</div><input class="hz-dlg-in hz-tke-title" type="text" maxlength="200" value="' + esc(t.title || "") + '">' +
+      '<div class="hz-tke-l">Details</div><textarea class="hz-dlg-in hz-tke-details" rows="6" maxlength="5000">' + esc(t.details || "") + '</textarea>' +
+      '<div class="hz-tke-msg"></div>' +
+      '<div class="hz-dlg-row"><button type="button" class="hz-dlg-no">Cancel</button><button type="button" class="hz-dlg-ok">Save</button></div></div>';
+    document.body.appendChild(wrap);
+    var close = function () { wrap.remove(); };
+    wrap.querySelector(".hz-dlg-no").onclick = close;
+    wrap.addEventListener("click", function (e) { if (e.target === wrap) close(); });
+    var ok = wrap.querySelector(".hz-dlg-ok"), msg = wrap.querySelector(".hz-tke-msg");
+    ok.onclick = function () {
+      var title = wrap.querySelector(".hz-tke-title").value.trim(), details = wrap.querySelector(".hz-tke-details").value.trim();
+      if (!title) { msg.textContent = "The title can't be empty"; return; }
+      var ch = []; if (title !== String(t.title || "")) ch.push("title"); if (details !== String(t.details || "")) ch.push("details");
+      if (!ch.length) { close(); return; }
+      ok.disabled = true; ok.textContent = "Saving…";
+      var uid = myUid();
+      db.collection("users").doc(uid).get().then(function (snap) {
+        var d = snap.data() || {}, by = ((d.unit || "") + " " + (d.firstName || "") + " " + (d.lastName || "")).trim();
+        var now = new Date().toISOString();
+        var upd = { title: title, details: details, editedAt: now, lastActionByUid: uid,
+          history: firebase.firestore.FieldValue.arrayUnion({ action: "edited", by: by, byUid: uid, at: now, note: ch.join(" and ") + " changed" }) };
+        return db.collection("tickets").doc(id).update(upd).then(function () {
+          close(); t.title = title; t.details = details;
+          try { if (document.getElementById("m-tk-detail-content") && document.getElementById("m-pg-service-detail") && document.getElementById("m-pg-service-detail").classList.contains("active") && typeof mOpenTicket === "function") mOpenTicket(id); else if (typeof openTicketDetail === "function") openTicketDetail(id); else if (typeof renderTicketDetail === "function") db.collection("tickets").doc(id).get().then(function (s) { renderTicketDetail(id, Object.assign({ id: id }, s.data())); }); } catch (e) {}
+        });
+      }).catch(function (e) { ok.disabled = false; ok.textContent = "Save"; msg.textContent = "Couldn't save – " + (e && e.code === "permission-denied" ? "the database rules haven't been published yet" : (e && e.message || "try again")); });
+    };
+    setTimeout(function () { var i = wrap.querySelector(".hz-tke-title"); if (i) i.focus(); }, 30);
+  }
+  window.hzTkEditOpen = hzTkEditOpen;
+})();
+</script>
+<style id="hz-2603-css">.hz-tk-editbtn{background:#000;border:1.5px solid #d4a017;color:#d4a017;-webkit-text-fill-color:#d4a017;border-radius:6px;padding:3px 10px;font-family:'Oswald',sans-serif;font-size:0.7rem;font-weight:700;letter-spacing:0.05em;cursor:pointer;text-transform:none}.hz-tke-l{color:#d4a017;font-weight:700;font-size:0.78rem;margin:10px 0 4px}.hz-dlg .hz-tke-details{width:100%;box-sizing:border-box;resize:vertical;font-family:inherit;min-height:110px}.hz-dlg .hz-tke-title{width:100%;box-sizing:border-box}.hz-tke-msg{color:#ff3b30;font-size:0.8rem;min-height:1em;margin-top:6px}</style>
 </body>
 </html>
