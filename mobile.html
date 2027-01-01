@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.586"; window.M_BUILD = BUILD;
+  var BUILD = "9.588"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -3442,7 +3442,7 @@ function mSettingsRender() {
     // 15.91 (Sam: "change … home screen order to plain home screen and remove the emoji in the section header" + "next to layout a change button and order with a change button")
     mSetCard('Home screen',
       line('Layout', hzHomeLayoutBtn(), hzHomeLayoutNote()) +
-      line('Order', (mSetFlow.order ? '' : '<button class="' + hzNsA().btn + '" onclick="mSetFlow.order=true;mSettingsRender()">Change</button>'), 'Tiles 1–8 show on the home screen; the rest are under More') +
+      line('Order', (mSetFlow.order ? '' : '<button class="' + hzNsA().btn + '" onclick="mSetFlow.order=true;mSettingsRender()">Change</button>'), 'Grid view shows tiles 1–8, list view shows tiles 1–10; the rest are under More') +
       (mCanDispatchNow() ? line('Show New Call tile', sw(mNewCallTileOn(), "mToggleNewCallTile()", "New Call tile"), 'Opens the New Call form') : '') +
       (mSetFlow.order ? mSetPreview(tiles) : '') +
       (!mSetFlow.order ? '' :
@@ -3468,7 +3468,7 @@ function mSetPreview(tiles) {
   var g = document.getElementById("m-home-grid"), cols = 2;
   try { cols = Math.max(1, getComputedStyle(g).gridTemplateColumns.split(" ").filter(Boolean).length); } catch (e) {}
   return '<div class="m-set-prev" style="grid-template-columns:repeat(' + cols + ',1fr)">' + tiles.map(function(t, i) {
-    return '<div class="m-set-pcell"' + (i >= 8 ? ' style="opacity:.5"' : '') + '><b>' + (i < 8 ? '⭐' : '') + (i + 1) + '</b><span>' + mEscHtml(t.label) + '</span></div>'; }).join("") + '</div>'
+    return '<div class="m-set-pcell"' + (i >= hzHomeFavN() ? ' style="opacity:.5"' : '') + '><b>' + (i < hzHomeFavN() ? '⭐' : '') + (i + 1) + '</b><span>' + mEscHtml(t.label) + '</span></div>'; }).join("") + '</div>'
     + '<div class="m-set-note" style="text-align:center">⭐ (1–8) = Favorites</div>'
     + '<div class="hz-fav-red">Click on numbered item below to adjust the order</div>';   // 12.140
 }
@@ -16219,7 +16219,8 @@ function hzDvDrawNow() {
    More remembers open / closed on this device (localStorage hzHomeMore). While the phone's tiles jiggle (drag to
    reorder) every tile shows. The More tile has no data-sec, so the tile-order code never counts it.
    ═══════════════════════════════════════ */
-var HZ_HOME = { favs: 8, busy: false, t: null };   // 12.287 (Sam): top 8
+var HZ_HOME = { favs: 8, busy: false, t: null };
+function hzHomeFavN() { try { var l = document.body && document.body.classList.contains("hz-listview"); if (!l && typeof hzHomeLayoutGet === "function") l = hzHomeLayoutGet() === "list"; return l ? 10 : HZ_HOME.favs; } catch (e) { return HZ_HOME.favs; } }   // 12.287 (Sam): top 8
 function hzHomeGrid() { return document.getElementById("m-home-grid") || document.getElementById("home-btn-grid"); }
 function hzHomeOpen() { try { return localStorage.getItem("hzHomeMore") === "1"; } catch (e) { return false; } }
 function hzHomeToggle() { var o = !hzHomeOpen(); try { localStorage.setItem("hzHomeMore", o ? "1" : "0"); } catch (e) {} hzHomeLayout(); }
@@ -16241,7 +16242,7 @@ function hzHomeLayout() {
         : '<div class="btn-inner"><span class="btn-icon hz-more-ic">▾</span><span class="btn-label hz-more-lbl">More</span><span class="btn-sub hz-more-sub"></span></div>';
     }
     tiles.forEach(function(t) { t.classList.remove("hz-more-x"); });
-    var extra = vis.slice(HZ_HOME.favs), open = hzHomeOpen();
+    var extra = vis.slice(hzHomeFavN()), open = hzHomeOpen();   // 27.5 (Sam): top 10 in list view, top 8 in grid
     if (!extra.length) { if (more.parentNode) more.parentNode.removeChild(more); return; }
     extra.forEach(function(t) { t.classList.add("hz-more-x"); });
     // 12.143 (Sam): closed → "▾ More" right after the 6th favorite; open → "▴ Show less" under the last tile
@@ -21454,7 +21455,7 @@ function hzEqMedStatusHtml(itemName, secName) {
     var lab = m.length > 1 ? hzEqEsc(n) + ': ' : '';
     if (f.na0 && f.na0[n]) return '<small class="hz-eq-medst none">' + lab + 'Not in bag</small>';
     var d = (f.perish0 || {})[n], st = hzEqStatus(d);
-    if (st.cls === "none") return '<small class="hz-eq-medst none">' + lab + 'No expiration date entered</small>';
+    if (st.cls === "none") return '<small class="hz-eq-medst bad">' + lab + 'No expiration date entered</small>';   // 27.5 (Sam): no date = treated as expired (red)
     var txt = st.cls === "ok" ? 'Expires ' + hzEqMdy(d) + ' – in ' + st.span : st.cls === "soon" ? 'Expires ' + hzEqMdy(d) + ' – in ' + st.txt.replace(/^Expires in /, '') : (st.txt === "Expires today" ? 'Expires today – ' + hzEqMdy(d) : 'Expired ' + hzEqMdy(d) + ' – ' + st.txt.replace(/^Expired /, ''));
     return '<small class="hz-eq-medst ' + st.cls + '">' + lab + txt + '</small>';
   }).join("");
@@ -21476,7 +21477,7 @@ function hzEqTargetRow(t) {
   var open = HZ_EQ.restock.filter(function(r) { return r.target === t.doc; }).length;
   var er = hzEqExpRows().filter(function(x) { return x.t.doc === t.doc; }), bad = er.filter(function(x) { return x.st.cls === "bad"; }).length, soon = er.filter(function(x) { return x.st.cls === "soon"; }).length;
   return '<button class="hz-eq-target" onclick="hzEqStart(\'' + hzEqEsc(t.doc) + '\')"><span class="ic">' + (t.kind === "rig" ? "🚑" : "🎒") + '</span><span class="w"><b>' + hzEqEsc(t.id) + '</b>'
-    + '<small>' + where + ' – restocked by ' + hzEqEsc(hzEqOwnerTxt(t.owners)) + '</small>'
+    + '<small>' + where + ' – maintained by ' + hzEqEsc(hzEqOwnerTxt(t.owners)) + '</small>'
     + '<small>' + (l ? "Last checked " + hzEqWhen(l.at) + " by " + hzEqEsc(l.unit || l.name || "") : "Not checked yet") + '</small></span>'
     + (open ? '<span class="tag red">' + open + ' to restock</span>' : '') + (bad ? '<span class="tag red">' + bad + ' expired</span>' : '') + (soon ? '<span class="tag gold">' + soon + ' expiring</span>' : '') + '<span class="go">›</span></button>';
 }
@@ -21500,7 +21501,7 @@ function hzEqPickHtml() {
   var myRigs = mine.filter(function(t) { return t.kind === "rig"; });
   var comm = mine.filter(function(t) { return t.kind === "bag" && !t.unit && t.resp && t.resp.indexOf(me) !== -1; });   // 12.808
   var vbags = mine.filter(function(t) { return t.kind === "bag" && personal.indexOf(t) === -1 && comm.indexOf(t) === -1; });
-  var h = '<div class="hz-eq-note hz-eq-note-gold">Below are the bags that are assigned to you, and that you are responsible for maintaining. Anything that you mark as missing will go on your restock list.</div>';   // 19.6 (Sam)
+  var h = '<div class="hz-eq-note hz-eq-note-gold">Below are the bags that are assigned to you, and that you are responsible for maintaining.</div>';   // 19.6 (Sam)
   // 12.809 (Sam: "once I assign a shul bag to that individual it should show up alongside his personal bags")
   var yours = personal.concat(comm);
   if (yours.length || hzEqIsResp(HZ_EQ.me)) h += '<div class="hz-eq-h">Your bag' + (yours.length > 1 ? 's' : '') + '</div>' + (yours.length ? yours.map(hzEqTargetRow).join("") : '<div class="hz-eq-empty">No personal jump bag is assigned to you yet — an admin assigns it in Admin ▸ Equipment Check.</div>');
@@ -21565,13 +21566,13 @@ function hzEqExpFormHtml() {
 }
 function hzEqListFormHtml() {
   var f = HZ_EQ.form, t = f.t;
-  var h = '<div class="hz-eq-note">Restocked by <b>' + hzEqEsc(hzEqOwnerTxt(t.owner)) + '</b>. Tap <b>Present</b> or <b>Missing</b> on every item, and answer every question — tap a chosen answer again to clear it. Missing items are added to the restock list when you save.</div>';
+  var h = '<div class="hz-eq-note" style="text-align:center">Missing items are added to the restock list when you save.</div>';   // 27.5 (Sam): only the last sentence, centered
   f.list.forEach(function(s, si) {
     h += '<div class="hz-eq-sec"><div class="hz-eq-sech"><b>' + hzEqEsc(s.name) + '</b>' + (s.items.length ? '<button class="hz-eq-btn sm" onclick="hzEqAllPresent(' + si + ')">All present</button>' : '') + '</div>' + hzEqKitWarn(-1, si);
     s.items.forEach(function(it, ii) {
       var k = si + "|" + ii, v = f.items[k];
       h += '<div class="hz-eq-item' + (v === false ? ' miss' : v === true ? ' ok' : (f.showNeed ? ' need' : '')) + '"><div class="w"><b>' + hzEqEsc(it.n) + '</b>' + (it.q ? '<small>Need: ' + hzEqEsc(it.q) + '</small>' : '') + hzEqMedStatusHtml(it.n, s.name) + hzEqKitWarn(si, ii) + '</div>'
-        + (hzEqMedFor(it.n, s.name).length ? '<button class="hz-eq-pm med' + (hzEqMedFor(it.n, s.name).some(function(m) { return !(f.na0 && f.na0[m]) && hzEqStatus((f.perish0 || {})[m]).cls === "bad"; }) ? ' due' : '') + '" onclick="hzEqMedOpen(' + si + ',' + ii + ')">Update expiration date</button>' : '')   // 12.830 (Sam): left of Present / Missing
+        + (hzEqMedFor(it.n, s.name).length ? '<button class="hz-eq-pm med' + (hzEqMedFor(it.n, s.name).some(function(m) { return !(f.na0 && f.na0[m]) && /^(bad|none)$/.test(hzEqStatus((f.perish0 || {})[m]).cls); }) ? ' due' : '') + '" onclick="hzEqMedOpen(' + si + ',' + ii + ')">Update expiration date</button>' : '')   // 12.830 (Sam): left of Present / Missing
         + '<button class="hz-eq-pm' + (v === true ? ' on ok' : '') + '" onclick="hzEqMark(\'' + k + '\',true)">Present</button>'
         + '<button class="hz-eq-pm' + (v === false ? ' on miss' : '') + '" onclick="hzEqMark(\'' + k + '\',false)">✕ Missing</button>'
         + '</div>';
@@ -22062,7 +22063,7 @@ function hzEqAdminAllHtml() {
     var bad = ex.filter(function(x) { return x.s.cls === "bad"; }).length, soon = ex.filter(function(x) { return x.s.cls === "soon"; }).length, l = st.last[t.doc];
     rsN += rs.length; badN += bad;
     var who = t.kind === "rig" ? "Ambulance" + (t.units.length ? " – units " + t.units.join(", ") : "") : (t.unit ? "Personal – " + hzEqAdminWho(t.unit) : (t.assignedTo ? "In " + t.assignedTo : "Not in a vehicle"));
-    var h = '<div class="hz-eqa-line"><div class="who"><b>' + (t.kind === "rig" ? "🚑 " : "🎒 ") + hzEqEsc(t.id) + '</b><small>' + hzEqEsc(who) + '</small><small>Restocked by ' + hzEqEsc(hzEqOwnList(t.owners).map(function(u) { return u === "logistics" ? "Logistics" : u; }).join(", ")) + '</small></div>'
+    var h = '<div class="hz-eqa-line"><div class="who"><b>' + (t.kind === "rig" ? "🚑 " : "🎒 ") + hzEqEsc(t.id) + '</b><small>' + hzEqEsc(who) + '</small><small>Maintained by ' + hzEqEsc(hzEqOwnList(t.owners).map(function(u) { return u === "logistics" ? "Logistics" : u; }).join(", ")) + '</small></div>'
       + '<div class="what"><span class="hz-eqa-dim">' + (l ? "Last checked " + hzEqWhen(l.at) + " by " + hzEqEsc(l.unit || l.name || "") + (l.missing && l.missing.length ? " – " + l.missing.length + " missing" : "") + (l.no && l.no.length ? " – " + l.no.length + " answered No" : "") : "Never checked") + '</span>'
       + (rs.length ? '<span class="hz-eqa-tag red">' + rs.length + ' to restock</span>' : '') + (bad ? '<span class="hz-eqa-tag red">' + bad + ' expired</span>' : '') + (soon ? '<span class="hz-eqa-tag gold">' + soon + ' expiring</span>' : '') + '</div>'
       + '<div class="act">' + (rs.length || ex.length ? '<button class="hz-eqa-btn sm" onclick="HZ_EQA.open[\'' + hzEqEsc(t.doc) + '\']=!HZ_EQA.open[\'' + hzEqEsc(t.doc) + '\'];hzEqAdminDraw()">' + (HZ_EQA.open[t.doc] ? "▾ Hide" : "▸ Details") + '</button>' : '')
@@ -22141,7 +22142,7 @@ function hzEqChkRows(minDays) {
   return out.sort(function(a, b) { return a.sec.localeCompare(b.sec) || (a.none - b.none) || ((a.days == null ? 1e9 : a.days) < (b.days == null ? 1e9 : b.days) ? 1 : (a.days == null ? 1e9 : a.days) > (b.days == null ? 1e9 : b.days) ? -1 : 0) || a.who.localeCompare(b.who, undefined, { numeric: true }); });
 }
 var HZ_EQ_RX_COLS = [["who", "Responsible"], ["where", "Bag / vehicle"], ["item", "Item"], ["date", "Expiration date"], ["status", "Status"]];
-var HZ_EQ_CHK_COLS = [["who", "Member / restocked by"], ["where", "Bag / vehicle"], ["last", "Last checked"], ["ago", "How long ago"], ["by", "Checked by"]];
+var HZ_EQ_CHK_COLS = [["who", "Member / maintained by"], ["where", "Bag / vehicle"], ["last", "Last checked"], ["ago", "How long ago"], ["by", "Checked by"]];
 var HZ_EQ_SECS = { p: "👤 Personal jump bags", s: "🏫 Shul bags", v: "🚑 Vehicles & bags in vehicles" };   // 12.816 (Sam): shul bags get their own section
 function hzEqRepTable(rows, cols, tagCol) {
   var h = "";
@@ -22285,11 +22286,11 @@ function hzEqAdminDelPersonal(doc) {
 // ── 🚑 Vehicles & their units (several units per vehicle) ──
 function hzEqAdminVehHtml() {
   var vehs = HZ_EQA.veh.filter(function(v) { return v.kind !== "bag"; });
-  var h = '<div class="hz-eqa-card"><div class="hz-eqa-h">🚑 Vehicles &amp; their units</div><div class="hz-eqa-note">Add as many units to a vehicle as you need. <b>Where it takes effect:</b> Equipment Check — the units on an ERV see its bags under "Bags in your vehicle", anything missing from those bags goes on all of their restock lists, and they all get its expiration reminders. Members only see the vehicles they are on: units on an ambulance see its rig check and the bags in it (ambulances are still restocked by Logistics). Logistics and admins see every vehicle. Vehicles themselves are added in Fleet ▸ Vehicles &amp; Equipment.</div>';
+  var h = '<div class="hz-eqa-card"><div class="hz-eqa-h">🚑 Vehicles &amp; their units</div><div class="hz-eqa-note">Add as many units to a vehicle as you need. <b>Where it takes effect:</b> Equipment Check — the units on an ERV see its bags under "Bags in your vehicle", anything missing from those bags goes on all of their restock lists, and they all get its expiration reminders. Members only see the vehicles they are on: units on an ambulance see its rig check and the bags in it (ambulances are still maintained by Logistics). Logistics and admins see every vehicle. Vehicles themselves are added in Fleet ▸ Vehicles &amp; Equipment.</div>';
   if (!vehs.length) return h + '<div class="hz-eqa-dim">No vehicles yet — add them in Fleet ▸ Vehicles &amp; Equipment.</div></div>';
   h += vehs.map(function(v) {
     var opts = HZ_EQA.users.filter(function(u) { return v.units.indexOf(u.unit) === -1; });
-    return '<div class="hz-eqa-line"><div class="who"><b>' + (v.kind === "rig" ? "🚑 " : "🚙 ") + hzEqEsc(v.id) + '</b><small>' + (v.kind === "rig" ? "Ambulance – restocked by Logistics" : "ERV") + '</small></div><div class="what">'
+    return '<div class="hz-eqa-line"><div class="who"><b>' + (v.kind === "rig" ? "🚑 " : "🚙 ") + hzEqEsc(v.id) + '</b><small>' + (v.kind === "rig" ? "Ambulance – maintained by Logistics" : "ERV") + '</small></div><div class="what">'
       + (v.units.length ? v.units.map(function(u) { return hzEqAdminChip(hzEqAdminWho(u), "hzEqAdminVehUnit('" + hzEqEsc(v.doc) + "','" + hzEqEsc(u) + "',false)", "Take " + u + " off " + v.id); }).join("") : '<span class="hz-eqa-dim">No units</span>')
       + '</div><div class="act"><select onchange="if(this.value)hzEqAdminVehUnit(\'' + hzEqEsc(v.doc) + '\',this.value,true)"><option value="">＋ Add a unit…</option>' + opts.map(function(u) { return '<option value="' + hzEqEsc(u.unit) + '">' + hzEqEsc(u.unit + (u.name ? " – " + u.name : "")) + '</option>'; }).join("") + '</select></div></div>';
   }).join("");
@@ -22306,7 +22307,7 @@ function hzEqAdminBagsHtml() {
   var bags = HZ_EQA.veh.filter(function(v) { return v.kind === "bag" && !v.unit && !v.communal; }), vehs = HZ_EQA.veh.filter(function(v) { return v.kind !== "bag"; });
   var h = '<div class="hz-eqa-card"><div class="hz-eqa-h">🎒 Bags in vehicles</div><div class="hz-eqa-note">Choose the vehicle each bag lives in. <b>Where it takes effect:</b> Equipment Check — who restocks a bag that isn\'t anyone\'s personal bag: in an ERV → the units on that ERV; in an ambulance or nowhere → Logistics. Members\' personal jump bags are not listed here — they are in 👤 Personal jump bags.</div>';
   h += bags.length ? bags.map(function(b) {
-    var who = (function() { var v = b.assignedTo && HZ_EQA.veh.filter(function(x) { return x.id === b.assignedTo; })[0]; return v && v.kind === "erv" && v.units.length ? "Restocked by " + v.units.join(", ") : "Restocked by Logistics"; })();
+    var who = (function() { var v = b.assignedTo && HZ_EQA.veh.filter(function(x) { return x.id === b.assignedTo; })[0]; return v && v.kind === "erv" && v.units.length ? "Maintained by " + v.units.join(", ") : "Maintained by Logistics"; })();
     return '<div class="hz-eqa-line"><div class="who"><b>🎒 ' + hzEqEsc(b.id) + '</b><small>' + hzEqEsc(who) + '</small></div><div class="what"><select onchange="hzEqAdminSave1(\'' + hzEqEsc(b.doc) + '\',{assignedTo:this.value||null},\'Saved\')"><option value="">— not in a vehicle —</option>'
       + vehs.map(function(v) { return '<option value="' + hzEqEsc(v.id) + '"' + (v.id === b.assignedTo ? " selected" : "") + '>' + hzEqEsc(v.id) + (v.kind === "rig" ? " (ambulance)" : "") + '</option>'; }).join("") + '</select></div>'
       + '<div class="act"><button class="hz-eqa-btn sm red" onclick="hzEqAdminDelBag(\'' + hzEqEsc(b.doc) + '\')">🗑 Remove bag</button></div></div>';
@@ -25631,7 +25632,7 @@ function hzHomeLayoutSync(on) {
   hzHomeLayoutApply();
   try { if (typeof setRender === "function") setRender(); else if (typeof mSettingsRender === "function") mSettingsRender(); } catch (e) {}
 }
-function hzHomeLayoutApply() { var l = hzHomeLayoutGet(); try { localStorage.setItem("hzHomeLayout_" + hzHomeLayoutDev(), l); } catch (e) {} document.body && document.body.classList.toggle("hz-listview", l === "list"); }
+function hzHomeLayoutApply() { setTimeout(function () { try { if (typeof hzHomeLayout === "function") hzHomeLayout(); } catch (e) {} }, 0); var l = hzHomeLayoutGet(); try { localStorage.setItem("hzHomeLayout_" + hzHomeLayoutDev(), l); } catch (e) {} document.body && document.body.classList.toggle("hz-listview", l === "list"); }
 function hzHomeLayoutSeg() {
   var l = hzHomeLayoutGet(), b = function (v, t) { return '<button type="button" class="' + (l === v ? 'on' : '') + '" onclick="hzHomeLayoutSet(\'' + v + '\')">' + t + '</button>'; };
   var p = hzHomeLayoutPrefs() || {}, on = p.homeLayoutSync === true;
@@ -26661,5 +26662,7 @@ document.addEventListener("input", function (e) { if (e.target && e.target.id ==
 })();
 </script>
 <style id="hz-2704-css">/* 27.3 / 9.586 (Sam): Bag / Rig Check – item names and the "Need" line gold, section headers (AED, Jump Bag…) white; red / green states unchanged */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-item:not(.need) .w > b{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-item .w > small:not(.hz-eq-medst){color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;opacity:1 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-sech > b{color:#fff !important;-webkit-text-fill-color:#fff !important}</style>
+<style id="hz-2706-css">/* 27.4 / 9.587 (Sam): Equipment Check – Present / Missing / Yes / No boxes gold until one is picked (then green / red as before) */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-pm:not(.on):not(.med):not(.cam){background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-pm.on.ok{background:#34c759 !important;border-color:#34c759 !important;color:#000 !important;-webkit-text-fill-color:#000 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-pm.on.miss{background:#c62828 !important;border-color:#c62828 !important;color:#fff !important;-webkit-text-fill-color:#fff !important}</style>
+<style id="hz-2707-css">/* 27.5 (Sam): each Equipment Check item box gold (red / green states unchanged) */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-item:not(.need):not(.ok):not(.miss){border:1px solid #d4a017 !important}</style>
 </body>
 </html>
