@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.590"; window.M_BUILD = BUILD;
+  var BUILD = "9.591"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -21315,7 +21315,8 @@ function hzEqLoad() {
     HZ_EQ.targets = all;
   }).catch(function() { HZ_EQ.targets = []; HZ_EQ.vehById = {}; });
   var p3 = db.collection("equipChecks").orderBy("at", "desc").limit(300).get().then(function(snap) {
-    var last = {}; snap.forEach(function(d) { var c = d.data(); if (!last[c.target] || (c.at || 0) > (last[c.target].at || 0)) last[c.target] = { target: c.target, at: c.at, name: c.name || "", unit: c.unit || "" }; }); HZ_EQ.last = last;   // 12.844: only what the list shows
+    var last = {}, paused = {}; snap.forEach(function(d) { var c = d.data(); if (c.paused) { if (!paused[c.target] || (c.at || 0) > (paused[c.target].at || 0)) paused[c.target] = c; return; } if (!last[c.target] || (c.at || 0) > (last[c.target].at || 0)) last[c.target] = { target: c.target, at: c.at, name: c.name || "", unit: c.unit || "" }; }); HZ_EQ.last = last;   // 12.844: only what the list shows
+    Object.keys(paused).forEach(function(k) { if (last[k] && (last[k].at || 0) >= (paused[k].at || 0)) delete paused[k]; }); HZ_EQ.paused = paused;   // 27.8: a paused check counts only until a completed one is submitted
   }).catch(function() { HZ_EQ.last = {}; });
   var p4 = db.collection("equipRestock").where("open", "==", true).get().then(function(snap) { var a = []; snap.forEach(function(d) { a.push(Object.assign({ id: d.id }, d.data())); }); HZ_EQ.restock = a; }).catch(function() { HZ_EQ.restock = []; });
   var p5 = db.collection("equipExpiry").get().then(function(snap) { var m = {}; snap.forEach(function(d) { m[d.id] = Object.assign({ id: d.id }, d.data()); }); HZ_EQ.exp = m; }).catch(function() { HZ_EQ.exp = {}; });
@@ -21574,7 +21575,7 @@ function hzEqListFormHtml() {
     h += '<div class="hz-eq-sec"><div class="hz-eq-sech"><b>' + hzEqEsc(s.name) + '</b>' + (s.items.length ? '<button class="hz-eq-btn sm" onclick="hzEqAllPresent(' + si + ')">All present</button>' : '') + '</div>' + hzEqKitWarn(-1, si);
     s.items.forEach(function(it, ii) {
       var k = si + "|" + ii, v = f.items[k];
-      h += '<div class="hz-eq-item' + (v === false ? ' miss' : v === true ? ' ok' : (f.showNeed ? ' need' : '')) + '"><div class="w"><b>' + hzEqEsc(it.n) + '</b>' + (it.q ? '<small>Need: ' + hzEqEsc(it.q) + '</small>' : '') + hzEqMedStatusHtml(it.n, s.name) + hzEqKitWarn(si, ii) + '</div>'
+      h += '<div class="hz-eq-item' + (v === false ? ' miss' : v === true ? ' ok' : (f.showNeed ? ' need' : '')) + '"><div class="w"><b>' + hzEqEsc(it.n) + '</b>' + (it.q ? '<small>Min Qty: ' + hzEqEsc(it.q) + '</small>' : '') + hzEqMedStatusHtml(it.n, s.name) + hzEqKitWarn(si, ii) + '</div>'
         + (hzEqMedFor(it.n, s.name).length ? '<button class="hz-eq-pm med' + (hzEqMedFor(it.n, s.name).some(function(m) { return !(f.na0 && f.na0[m]) && /^(bad|none)$/.test(hzEqStatus((f.perish0 || {})[m]).cls); }) ? ' due' : '') + '" onclick="hzEqMedOpen(' + si + ',' + ii + ')">Update expiration date</button>' : '')   // 12.830 (Sam): left of Present / Missing
         + '<button class="hz-eq-pm' + (v === true ? ' on ok' : '') + '" onclick="hzEqMark(\'' + k + '\',true)">Present</button>'
         + '<button class="hz-eq-pm' + (v === false ? ' on miss' : '') + '" onclick="hzEqMark(\'' + k + '\',false)">✕ Missing</button>'
@@ -21586,7 +21587,7 @@ function hzEqListFormHtml() {
         + '<button class="hz-eq-pm' + (v === "yes" ? ' on ok' : '') + '" onclick="hzEqAns(\'' + k + '\',\'yes\')">Yes</button>'
         + '<button class="hz-eq-pm' + (v === "no" ? ' on miss' : '') + '" onclick="hzEqAns(\'' + k + '\',\'no\')">No</button></div>';
     });
-    h += '<textarea class="hz-eq-notes" rows="2" placeholder="Notes on ' + hzEqEsc(s.name) + ' (optional)" oninput="HZ_EQ.form.notes[' + si + ']=this.value">' + hzEqEsc(f.notes[si] || "") + '</textarea></div>';
+    h += '<div class="hz-eq-ticketnote">If there is anything important that needs to be addressed for this section, please open a service ticket.</div></div>';   // 27.8 (Sam): no notes box – open a service ticket instead
   });
   var left = hzEqLeft() + hzEqDatesLeft().length;   // 12.818: blank dates count too
   h += '<div class="hz-eq-save"><button class="hz-eq-btn green big" onclick="hzEqSave()">💾 Save check' + (left ? ' (' + left + ' left)' : '') + '</button></div>';
@@ -21768,7 +21769,7 @@ function hzEqRestockHtml() {
     var rs = by[k]; rs.sort(function(a, b) { return (a.s + a.n).localeCompare(b.s + b.n); });
     h += '<div class="hz-eq-h">' + (rs[0].kind === "rig" ? "🚑 " : "🎒 ") + hzEqEsc(rs[0].targetName) + ' <small>– ' + hzEqEsc(hzEqOwnerTxt(hzEqRsOwners(rs[0]))) + '</small></div>';
     rs.forEach(function(r) {
-      h += '<div class="hz-eq-item miss"><div class="w"><b>' + hzEqEsc(r.n) + '</b><small>' + hzEqEsc(r.s) + (r.q ? ' – need ' + hzEqEsc(r.q) : '') + ' – missing since ' + hzEqWhen(r.addedAt) + (r.addedBy ? ' (' + hzEqEsc(r.addedBy) + ')' : '') + '</small></div>'
+      h += '<div class="hz-eq-item miss"><div class="w"><b>' + hzEqEsc(r.n) + '</b><small>' + hzEqEsc(r.s) + (r.q ? ' – Min Qty: ' + hzEqEsc(r.q) : '') + ' – missing since ' + hzEqWhen(r.addedAt) + (r.addedBy ? ' (' + hzEqEsc(r.addedBy) + ')' : '') + '</small></div>'
         + (r.storageTicket ? '<span class="hz-eq-asked" title="A restock ticket was sent to the storage room">📦 Storage room asked' + (r.storageNo ? ' – #' + hzEqEsc(r.storageNo) : '') + '</span>'
           : '<button class="hz-eq-pm" onclick="hzEqOutOfStock(\'' + hzEqEsc(r.id) + '\')">📦 Out of stock in storage room</button>')
         + '<button class="hz-eq-pm on ok" onclick="hzEqRestocked(\'' + hzEqEsc(r.id) + '\')">Restocked</button></div>';
@@ -21781,7 +21782,7 @@ function hzEqRestockHtml() {
 // member's list, marked "📦 Storage room asked", until he restocks it.
 function hzEqOutOfStock(id) {
   var r = HZ_EQ.restock.filter(function(x) { return x.id === id; })[0]; if (!r) return;
-  hzEqDlg("Out of stock in the storage room?", '<div class="hz-eq-note">This sends a restock request to the Service Helpdesk for the <b>Storage Room</b>:<br><br><b>' + hzEqEsc(r.n) + '</b>' + (r.q ? ' — need ' + hzEqEsc(r.q) : '') + '<br><small>(found missing in ' + hzEqEsc(r.targetName) + ')</small><br><br>It stays on your restock list until you restock it.</div>',
+  hzEqDlg("Out of stock in the storage room?", '<div class="hz-eq-note">This sends a restock request to the Service Helpdesk for the <b>Storage Room</b>:<br><br><b>' + hzEqEsc(r.n) + '</b>' + (r.q ? ' — Min Qty: ' + hzEqEsc(r.q) : '') + '<br><small>(found missing in ' + hzEqEsc(r.targetName) + ')</small><br><br>It stays on your restock list until you restock it.</div>',
     [["Cancel", "hzEqDlgClose()", ""], ["📦 Send restock request", "hzEqDlgClose();hzEqOutOfStockGo('" + hzEqEsc(id) + "')", "gold"]]);
 }
 function hzEqOutOfStockGo(id) {
@@ -22050,7 +22051,7 @@ function hzEqAdminSave1(doc, patch, msg) {
 function hzEqAdminLoadStatus() {
   var st = { last: {}, rs: [], exp: [] };
   return Promise.all([
-    db.collection("equipChecks").orderBy("at", "desc").limit(400).get().then(function(snap) { snap.forEach(function(d) { var c = d.data(); if (!st.last[c.target] || (c.at || 0) > (st.last[c.target].at || 0)) st.last[c.target] = c; }); }).catch(function() {}),
+    db.collection("equipChecks").orderBy("at", "desc").limit(400).get().then(function(snap) { snap.forEach(function(d) { var c = d.data(); if (c.paused) return; if (!st.last[c.target] || (c.at || 0) > (st.last[c.target].at || 0)) st.last[c.target] = c; }); }).catch(function() {}),
     db.collection("equipRestock").where("open", "==", true).get().then(function(snap) { snap.forEach(function(d) { st.rs.push(Object.assign({ id: d.id }, d.data())); }); }).catch(function() {}),
     db.collection("equipExpiry").get().then(function(snap) { snap.forEach(function(d) { var e = d.data(); if (e && e.exp) st.exp.push(Object.assign({ id: d.id }, e)); }); }).catch(function() {})
   ]).then(function() { HZ_EQA.st = st; });
@@ -22073,7 +22074,7 @@ function hzEqAdminAllHtml() {
       + '<button class="hz-eqa-btn sm gold" onclick="hzEqAdminMeds(\'' + hzEqEsc(t.doc) + '\')">💊 Meds &amp; dates</button></div></div>';   // 12.741 (Sam: "remove check now and dates should give me a table of his medication and their expiration dates")
     if (HZ_EQA.open[t.doc]) {
       h += '<div class="hz-eqa-detail">';
-      if (rs.length) h += '<div class="hz-eqa-sub">To restock</div>' + rs.map(function(r) { return '<div class="hz-eqa-irow"><span class="n">' + hzEqEsc(r.n) + ' <span class="hz-eqa-dim">– ' + hzEqEsc(r.s) + (r.q ? ' – need ' + hzEqEsc(r.q) : '') + ' – since ' + hzEqWhen(r.addedAt) + (r.storageTicket ? ' – 📦 storage room asked' + (r.storageNo ? ' #' + hzEqEsc(r.storageNo) : '') : '') + '</span></span><button class="hz-eqa-btn sm" onclick="hzEqAdminRestocked(\'' + hzEqEsc(r.id) + '\')">Restocked</button></div>'; }).join("");
+      if (rs.length) h += '<div class="hz-eqa-sub">To restock</div>' + rs.map(function(r) { return '<div class="hz-eqa-irow"><span class="n">' + hzEqEsc(r.n) + ' <span class="hz-eqa-dim">– ' + hzEqEsc(r.s) + (r.q ? ' – Min Qty: ' + hzEqEsc(r.q) : '') + ' – since ' + hzEqWhen(r.addedAt) + (r.storageTicket ? ' – 📦 storage room asked' + (r.storageNo ? ' #' + hzEqEsc(r.storageNo) : '') : '') + '</span></span><button class="hz-eqa-btn sm" onclick="hzEqAdminRestocked(\'' + hzEqEsc(r.id) + '\')">Restocked</button></div>'; }).join("");
       if (ex.length) h += '<div class="hz-eqa-sub">Expiration dates</div>' + ex.sort(function(a, b) { return String(a.e.exp).localeCompare(String(b.e.exp)); }).map(function(x) { return '<div class="hz-eqa-irow"><span class="n">' + hzEqEsc(x.e.n) + ' <span class="hz-eqa-dim">– ' + hzEqMdy(x.e.exp) + '</span></span><span class="hz-eqa-tag ' + (x.s.cls === "bad" ? "red" : x.s.cls === "soon" ? "gold" : "ok") + '">' + x.s.txt + '</span></div>'; }).join("");
       h += '</div>';
     }
@@ -22106,7 +22107,7 @@ function hzEqAdminLive() {
   if (!q1 || typeof q1.onSnapshot !== "function") { HZ_EQA.liveOn = setInterval(function() { if (hzEqAdminShown()) hzEqAdminLoadStatus().then(hzEqAdminLiveDraw); }, 60000); return; }
   HZ_EQA.liveOn = true; var L = { last: null, rs: null, exp: null };
   var put = function() { if (L.last && L.rs && L.exp) { HZ_EQA.st = { last: L.last, rs: L.rs, exp: L.exp }; hzEqAdminLiveDraw(); } };
-  q1.onSnapshot(function(snap) { var m = {}; snap.forEach(function(d) { var c = d.data(); if (!m[c.target] || (c.at || 0) > (m[c.target].at || 0)) m[c.target] = c; }); L.last = m; put(); }, function() { L.last = L.last || {}; put(); });
+  q1.onSnapshot(function(snap) { var m = {}; snap.forEach(function(d) { var c = d.data(); if (c.paused) return; if (!m[c.target] || (c.at || 0) > (m[c.target].at || 0)) m[c.target] = c; }); L.last = m; put(); }, function() { L.last = L.last || {}; put(); });
   db.collection("equipRestock").where("open", "==", true).onSnapshot(function(snap) { var a = []; snap.forEach(function(d) { a.push(Object.assign({ id: d.id }, d.data())); }); L.rs = a; put(); }, function() { L.rs = L.rs || []; put(); });
   db.collection("equipExpiry").onSnapshot(function(snap) { var a = []; snap.forEach(function(d) { var e = d.data(); if (e && e.exp) a.push(Object.assign({ id: d.id }, e)); }); L.exp = a; put(); }, function() { L.exp = L.exp || []; put(); });
 }
@@ -26671,5 +26672,184 @@ document.addEventListener("input", function (e) { if (e.target && e.target.id ==
 <style id="hz-2709-css">/* 27.6 (Sam): "Click on numbered item below to adjust the order" white */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-fav-red{color:#fff !important;-webkit-text-fill-color:#fff !important}</style>
 <style id="hz-2710-css">/* 27.6 / 9.589 (Sam): Equipment Check red writing matches the red Missing box; bag / rig description gold, only "Last checked" white */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ) .hz-eq-medst.bad{color:#c62828 !important;-webkit-text-fill-color:#c62828 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ) .hz-eq-pm.med.due{color:#c62828 !important;-webkit-text-fill-color:#c62828 !important;border-color:#c62828 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ) .hz-eq-item.need{border-color:#c62828 !important;box-shadow:0 0 0 1px #c62828 inset !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ) .hz-eq-item.need .w > b{color:#c62828 !important;-webkit-text-fill-color:#c62828 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ) .hz-eq-item.miss{border-color:#c62828 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ) .hz-eq-target .w > small:first-of-type{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;opacity:1 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ) .hz-eq-target .w > small:last-of-type{color:#fff !important;-webkit-text-fill-color:#fff !important;opacity:1 !important}</style>
 <style id="hz-2711-css">/* 27.6 / 9.589 (Sam): smaller white space under Check for update now the "latest version" line is gone */html body:not(#hzA):not(#hzB) .hz-upd-wrap .hz-upd-status:empty{display:none !important;margin:0 !important;min-height:0 !important;padding:0 !important}html body:not(#hzA):not(#hzB) .hz-upd-wrap{padding-bottom:6px !important}html body:not(#hzA):not(#hzB) #m-pg-settings #m-set-content{padding-top:4px !important}</style>
+<script id="hz-2708-eqdeps-js">
+/* 27.8 / 9.591 (Sam): a "tested" question can't be answered Yes until the things it tests are marked Present –
+   "BVMs … Tested" needs every BVM item Present; "AED Tested" needs the AED unit (with a good in-service light) Present.
+   If one of them is changed to Missing afterwards, the Yes is cleared and says why. */
+(function () {
+  function deps(si, qi) {
+    var f = HZ_EQ.form; if (!f || !f.list || !f.list[si]) return [];
+    var q = String((f.list[si].checks || [])[qi] || ""); if (!/test/i.test(q)) return [];
+    var re = /\bBVMs?\b/i.test(q) ? /^\s*BVM\b/i : /\bAED\b/i.test(q) ? /\bAED\s+Unit\b/i : null; if (!re) return [];
+    var out = [];
+    f.list.forEach(function (s, sj) { (s.items || []).forEach(function (it, ii) { if (re.test(String(it.n || ""))) out.push({ k: sj + "|" + ii, n: it.n }); }); });
+    return out;
+  }
+  function notPresent(si, qi) { var f = HZ_EQ.form; return deps(si, qi).filter(function (d) { return f.items[d.k] !== true; }); }
+  function msg(list) { return "Can't answer Yes until " + list.map(function (d) { return d.n; }).join(", ") + (list.length === 1 ? " is" : " are") + " marked Present."; }
+  window.hzEqQDeps = deps;
+  var ans = hzEqAns, mark = hzEqMark, qwarn = hzEqQWarn, allp = hzEqAllPresent;
+  hzEqAns = function (k, v) {
+    var f = HZ_EQ.form, si = +k.split("|")[0], qi = +k.split("|")[1]; HZ_EQ.qblk = {};
+    if (v === "yes" && f.ans[k] !== "yes") { var np = notPresent(si, qi); if (np.length) { HZ_EQ.qblk[k] = msg(np); hzEqDraw(); return; } }
+    ans(k, v);
+  };
+  function recheck() {
+    var f = HZ_EQ.form; if (!f || !f.list) return; HZ_EQ.qblk = HZ_EQ.qblk || {};
+    f.list.forEach(function (s, si) { (s.checks || []).forEach(function (q, qi) {
+      var k = si + "|" + qi; if (f.ans[k] !== "yes") return; var np = notPresent(si, qi);
+      if (np.length) { delete f.ans[k]; HZ_EQ.qblk[k] = "Yes was cleared – " + np.map(function (d) { return d.n; }).join(", ") + (np.length === 1 ? " isn't" : " aren't") + " marked Present."; }
+    }); });
+  }
+  hzEqMark = function (k, v) { HZ_EQ.qblk = {}; var r = mark(k, v); var f = HZ_EQ.form, before = JSON.stringify(f.ans || {}); recheck(); if (JSON.stringify(f.ans || {}) !== before || Object.keys(HZ_EQ.qblk).length) hzEqDraw(); return r; };
+  hzEqAllPresent = function (si) { HZ_EQ.qblk = {}; var r = allp(si); var f = HZ_EQ.form; (f.list[si].checks || []).forEach(function (q, qi) { var k = si + "|" + qi; if (f.ans[k] === "yes" && notPresent(si, qi).length) delete f.ans[k]; }); recheck(); hzEqDraw(); return r; };
+  hzEqQWarn = function (si, qi) {
+    var k = si + "|" + qi, b = HZ_EQ.qblk && HZ_EQ.qblk[k] ? '<div class="hz-eq-conf">' + hzEqEsc(HZ_EQ.qblk[k]) + '</div>' : "";
+    return b + qwarn(si, qi);
+  };
+})();
+</script>
+<style id="hz-2712-css">html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE) .hz-eq-ticketnote{color:#d4a017;-webkit-text-fill-color:#d4a017;font-size:.88rem;line-height:1.4;text-align:center;margin:10px 4px 4px}</style>
+<script id="hz-2713-pause-js">
+/* 27.8 / 9.591 (Sam, voice note): a check doesn't have to be finished in one go.
+   • Marking an item Missing puts it on the restock list right away (marking it Present again takes it off).
+   • While anything is unanswered or deficient (Missing, No, expired / blank date) the button is a red "Save progress": the check is saved as
+     PAUSED (equipChecks … paused: true – doesn't count as a check, the server's due-reminders skip it too) and a pop-up says it's paused
+     until the deficiencies are restocked / corrected, with a button to the restock list.
+   • A paused check shows red on the Equipment Check list ("Incomplete check pending"); opening it picks up where it was left –
+     items that were restocked in the meantime come back as Present.
+   • When everything is present and answered, the button is a green "Submit completed bag check" (or rig check) – the real check. */
+(function () {
+  function kindWord(f) { return f && f.kind === "rig" ? "rig" : "bag"; }
+  function nameKey(s, n) { return String(s) + "||" + String(n); }
+  function deficits(f) {
+    var out = { left: hzEqLeft(), missing: [], no: [], dates: (typeof hzEqDatesLeft === "function" ? hzEqDatesLeft() : []), expired: (typeof hzEqExpBad === "function" ? hzEqExpBad() : 0) };
+    f.list.forEach(function (s, si) {
+      s.items.forEach(function (it, ii) { if (f.items[si + "|" + ii] === false) out.missing.push(it.n); });
+      (s.checks || []).forEach(function (q, qi) { if (f.ans[si + "|" + qi] === "no") out.no.push(q); });
+    });
+    out.any = !!(out.left || out.missing.length || out.no.length || out.dates.length || out.expired);
+    return out;
+  }
+  window.hzEqDeficits = deficits;
+
+  /* ---- restock list right away ---- */
+  function rsId(f, si, ii) { return f.t.doc + "__" + hzEqKey(f.list[si].name + " " + f.list[si].items[ii].n); }
+  var mark0 = hzEqMark;
+  hzEqMark = function (k, v) {
+    var f = HZ_EQ.form, before = f ? f.items[k] : undefined;
+    var r = mark0(k, v);
+    try {
+      f = HZ_EQ.form; if (!f) return r;
+      var after = f.items[k], si = +k.split("|")[0], ii = +k.split("|")[1], it = f.list[si].items[ii], id = rsId(f, si, ii), me = HZ_EQ.me || {}, now = Date.now(), t = f.t;
+      HZ_EQ.restock = HZ_EQ.restock || [];
+      if (after === false && before !== false) {
+        db.collection("equipRestock").doc(id).set({ target: t.doc, targetName: t.id, kind: f.kind, s: f.list[si].name, n: it.n, q: it.q, owners: t.owners, owner: t.owner, open: true, addedAt: now, addedBy: me.unit || "", checkId: "live" });
+        if (!HZ_EQ.restock.some(function (x) { return x.id === id; })) HZ_EQ.restock.push({ id: id, target: t.doc, targetName: t.id, kind: f.kind, s: f.list[si].name, n: it.n, q: it.q, owners: t.owners, owner: t.owner, open: true, addedAt: now, addedBy: me.unit || "" });
+      } else if (before === false && after !== false) {
+        db.collection("equipRestock").doc(id).set({ open: false, doneAt: now, doneBy: me.unit || "", doneHow: "check" }, { merge: true });
+        HZ_EQ.restock = HZ_EQ.restock.filter(function (x) { return x.id !== id; });
+      }
+    } catch (e) {}
+    return r;
+  };
+
+  /* ---- Save progress / Submit ---- */
+  var final = hzEqSave;
+  window.hzEqSaveFinal = final;
+  hzEqSave = function () {
+    var f = HZ_EQ.form; if (!f || f.saving) return;
+    var d = deficits(f);
+    if (!d.any) return final();
+    var me = HZ_EQ.me || {}, t = f.t, now = Date.now(), b = db.batch(), itemsN = {}, ansN = {}, missing = [], present = [];
+    f.list.forEach(function (s, si) {
+      s.items.forEach(function (it, ii) { var v = f.items[si + "|" + ii]; if (v === true || v === false) itemsN[nameKey(s.name, it.n)] = v; if (v === false) missing.push({ s: s.name, n: it.n, q: it.q }); if (v === true) present.push({ s: s.name, n: it.n }); });
+      (s.checks || []).forEach(function (q, qi) { var a = f.ans[si + "|" + qi]; if (a) ansN[nameKey(s.name, q)] = a; });
+    });
+    var ref = db.collection("equipChecks").doc();
+    b.set(ref, { paused: true, kind: f.kind, target: t.doc, targetName: t.id, owners: t.owners, owner: t.owner, uid: me.uid || "", unit: me.unit || "", name: me.name || "", at: now, itemsN: itemsN, ansN: ansN, missing: missing, no: d.no, left: d.left });
+    missing.forEach(function (m) { b.set(db.collection("equipRestock").doc(t.doc + "__" + hzEqKey(m.s + " " + m.n)), { target: t.doc, targetName: t.id, kind: f.kind, s: m.s, n: m.n, q: m.q, owners: t.owners, owner: t.owner, open: true, addedAt: now, addedBy: me.unit || "", checkId: ref.id }, { merge: true }); });
+    present.forEach(function (m) { var id = t.doc + "__" + hzEqKey(m.s + " " + m.n); if ((HZ_EQ.restock || []).some(function (r) { return r.id === id; })) b.set(db.collection("equipRestock").doc(id), { open: false, doneAt: now, doneBy: me.unit || "", doneHow: "check" }, { merge: true }); });
+    try { hzEqDateWrites(b, f, now); } catch (e) {}
+    f.saving = true;
+    b.commit().then(function () {
+      var list = [];
+      if (missing.length) list.push(missing.length + (missing.length === 1 ? " item is" : " items are") + " missing (now on the restock list): " + missing.map(function (m) { return m.n; }).join(", "));
+      if (d.no.length) list.push("Answered No: " + d.no.join(", "));
+      if (d.expired) list.push(d.expired + (d.expired === 1 ? " item is" : " items are") + " expired");
+      if (d.dates.length) list.push(d.dates.length + (d.dates.length === 1 ? " expiration date is" : " expiration dates are") + " blank");
+      if (d.left) list.push(d.left + (d.left === 1 ? " item isn't" : " items aren't") + " checked yet");
+      var w = kindWord(f);
+      HZ_EQ.form = null;
+      return hzEqLoad().then(function () {
+        HZ_EQ.tab = "check"; hzEqDraw();
+        hzEqDlg("Progress saved – " + w + " check paused", '<div class="hz-eq-note">Your ' + w + ' check is paused until these are restocked and corrected:<br>• ' + list.map(hzEqEsc).join('<br>• ') + '<br><br>When they are, open this ' + w + ' again – it picks up where you left off – and tap <b>Submit completed ' + w + ' check</b>.</div>',
+          missing.length && hzEqMine(t.owners) ? [["OK", "hzEqDlgClose()", ""], ["Go to the restock list", "hzEqDlgClose();HZ_EQ.tab='restock';HZ_EQ.scrollTop0=true;hzEqDraw()", "gold"]] : [["OK", "hzEqDlgClose()", "gold"]]);
+      });
+    }).catch(function (e) { f.saving = false; hzEqDlg("Not saved", '<div class="hz-eq-note">' + hzEqEsc((e && e.message) || "") + ' — check your connection and try again.</div>'); });
+  };
+
+  /* ---- the button + the "picking up" note ---- */
+  var lf = hzEqListFormHtml;
+  hzEqListFormHtml = function () {
+    var h = lf.apply(this, arguments), f = HZ_EQ.form; if (!f) return h;
+    var d = deficits(f), w = kindWord(f);
+    var btn = d.any ? '<button class="hz-eq-btn red big hz-eq-progress" onclick="hzEqSave()">Save progress</button>'
+                    : '<button class="hz-eq-btn green big" onclick="hzEqSave()">Submit completed ' + w + ' check</button>';
+    h = h.replace(/<button class="hz-eq-btn green big" onclick="hzEqSave\(\)">[\s\S]*?<\/button>/, btn);
+    if (f.resumeNote) h = '<div class="hz-eq-resume">' + hzEqEsc(f.resumeNote) + '</div>' + h;
+    return h;
+  };
+
+  /* ---- resume a paused check ---- */
+  var start0 = hzEqStart;
+  hzEqStart = function (doc) {
+    var r = start0(doc), f = HZ_EQ.form, p = HZ_EQ.paused && HZ_EQ.paused[doc];
+    if (!f || !p) return r;
+    var open = {}; (HZ_EQ.restock || []).forEach(function (x) { open[x.id] = true; });
+    var back = 0;
+    f.list.forEach(function (s, si) {
+      s.items.forEach(function (it, ii) {
+        var v = (p.itemsN || {})[nameKey(s.name, it.n)]; if (v !== true && v !== false) return;
+        if (v === false && !open[f.t.doc + "__" + hzEqKey(s.name + " " + it.n)]) { v = true; back++; }   // restocked since
+        f.items[si + "|" + ii] = v;
+      });
+      (s.checks || []).forEach(function (q, qi) { var a = (p.ansN || {})[nameKey(s.name, q)]; if (a) f.ans[si + "|" + qi] = a; });
+    });
+    var when = ""; try { when = hzEqWhen(p.at); } catch (e) { when = new Date(p.at).toLocaleString(); }
+    f.resumeNote = "Picking up the check paused " + when + (p.unit ? " by " + p.unit : "") + "." + (back ? " " + back + (back === 1 ? " item was" : " items were") + " restocked since – marked Present." : "");
+    HZ_EQ.scrollTop0 = true; hzEqDraw();
+    return r;
+  };
+
+  /* ---- Equipment Check list: paused = red ---- */
+  var row0 = hzEqTargetRow;
+  hzEqTargetRow = function (t) {
+    var h = row0.apply(this, arguments), p = HZ_EQ.paused && HZ_EQ.paused[t.doc]; if (!p) return h;
+    h = h.replace('class="hz-eq-target', 'class="hz-eq-target hz-eq-paused');
+    var j = h.indexOf('<span class="w">');
+    if (j !== -1) { var end = h.indexOf('</span>', h.lastIndexOf('</small>')); if (end !== -1) h = h.slice(0, end) + '<span class="hz-eq-pausedln" style="display:block">Incomplete check pending – tap to finish</span>' + h.slice(end); }
+    return h;
+  };
+
+  /* ---- leaving an open check ---- */
+  var leave0 = hzEqLeaveForm;
+  hzEqLeaveForm = function () {
+    var f = HZ_EQ.form; if (!f) return;
+    var started = Object.keys(f.items).length || Object.keys(f.ans).length || hzEqDatesChanged();
+    if (!started) return leave0();
+    var after = HZ_EQ.fromAdmin ? "hzEqClose()" : "HZ_EQ.form=null;hzEqDraw()";
+    hzEqDlg("Leave this check?", '<div class="hz-eq-note">Save your progress to come back to it later. Missing items are already on the restock list.</div>',
+      [["Keep checking", "hzEqDlgClose()", ""], ["Save progress", "hzEqDlgClose();hzEqSave()", "gold"], ["Leave without saving", "hzEqDlgClose();" + after, "red"]]);
+  };
+})();
+</script>
+<style id="hz-2713-css">
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ) .hz-eq-btn.red.hz-eq-progress{background:#c62828 !important;border-color:#c62828 !important;color:#fff !important;-webkit-text-fill-color:#fff !important}
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ) .hz-eq-target.hz-eq-paused{border:2px solid #c62828 !important;background:#1a0606 !important}
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ) .hz-eq-pausedln{color:#ff5a4f;-webkit-text-fill-color:#ff5a4f;font-weight:800;font-size:.82rem;margin-top:3px}
+html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ) .hz-eq-resume{color:#d4a017;-webkit-text-fill-color:#d4a017;border:1.5px solid #d4a017;border-radius:10px;padding:9px 12px;margin:0 0 12px;font-weight:700;font-size:.88rem;text-align:center}
+</style>
+<style id="hz-2714-css">/* 27.8 / 9.591 (Sam): expired dates red (same red as the Missing box), expiring-soon dates white */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ):not(#hzK) .hz-eq-medst.bad,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ):not(#hzK) .hz-eq-item.exp.bad .st{color:#c62828 !important;-webkit-text-fill-color:#c62828 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ):not(#hzK) .hz-eq-medst.soon,html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI):not(#hzJ):not(#hzK) .hz-eq-item.exp.soon .st{color:#fff !important;-webkit-text-fill-color:#fff !important}</style>
 </body>
 </html>
