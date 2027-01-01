@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.592"; window.M_BUILD = BUILD;
+  var BUILD = "9.593"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -21735,7 +21735,16 @@ function hzEqSave() {
     var who = hzEqOwnerTxt(t.owner), msg = missing.length ? missing.length + (missing.length === 1 ? ' item was' : ' items were') + ' added to the restock list for <b>' + hzEqEsc(who) + '</b>.' : 'Everything is present.';
     if (no.length) msg += '<br><br>Answered <b>No</b>:<br>• ' + no.map(hzEqEsc).join('<br>• ');
     HZ_EQ.form = null;
-    return hzEqLoad().then(function() { HZ_EQ.tab = missing.length && hzEqMine(t.owners) ? "restock" : "check"; hzEqDraw(); hzEqDlg("Check saved", '<div class="hz-eq-note">' + msg + '</div>'); });
+    // 28.1 (voice note): a completed check with deficiencies gets a warning listing them (like the old "paused" pop-up)
+    var w = f.kind === "rig" ? "rig" : "bag", expd = perish.filter(function(x) { return x.exp && hzEqStatus(x.exp).cls === "bad"; }).map(function(x) { return x.n; });
+    var defic = missing.length || no.length || expd.length, L = [];
+    if (missing.length) L.push(missing.length + (missing.length === 1 ? ' item is' : ' items are') + ' missing (now on the restock list for <b>' + hzEqEsc(who) + '</b>): ' + missing.map(function(m) { return hzEqEsc(m.n); }).join(', '));
+    if (no.length) L.push('Answered No: ' + no.map(hzEqEsc).join(', '));
+    if (expd.length) L.push(expd.length + (expd.length === 1 ? ' item is' : ' items are') + ' expired: ' + expd.map(hzEqEsc).join(', '));
+    var dmsg = 'Your ' + w + ' check is complete, but the following items are deficient:<br>• ' + L.join('<br>• ')
+      + '<br><br>Please remember to restock and replace them and to mark them restocked on your restock list. You will get reminders until they are taken care of.';
+    var dbtn = [["OK", "hzEqDlgClose()", ""]]; if (missing.length && hzEqMine(t.owners)) dbtn.push(["Go to the restock list", "hzEqDlgClose();HZ_EQ.tab='restock';hzEqDraw()", "gold"]);
+    return hzEqLoad().then(function() { HZ_EQ.tab = "check"; hzEqDraw(); if (defic) hzEqDlg(w.charAt(0).toUpperCase() + w.slice(1) + " check completed – items need attention", '<div class="hz-eq-note">' + dmsg + '</div>', dbtn); else hzEqDlg("Check saved", '<div class="hz-eq-note">' + msg + '</div>'); });
   }).catch(function(e) { f.saving = false; hzEqDlg("Not saved", '<div class="hz-eq-note">' + hzEqEsc((e && e.message) || "") + ' — check your connection and tap Save again.</div>'); });
 }
 function hzEqDateWrites(b, f, now) {
