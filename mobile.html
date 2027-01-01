@@ -34,7 +34,7 @@ function hzNotifPerm(){try{return(typeof Notification!=="undefined"&&Notificatio
 // what the current build is (a tiny no-cache range request for the first few KB of this file),
 // and if the server is newer, reloads to a never-before-seen URL so no cache layer can serve the old copy.
 (function () {
-  var BUILD = "9.588"; window.M_BUILD = BUILD;
+  var BUILD = "9.589"; window.M_BUILD = BUILD;
   window.hzImpGet = function() { try { var v = JSON.parse(sessionStorage.getItem("hzImp") || "null"); return v && v.byUid ? v : null; } catch (e) { return null; } };   // 9.86 / 12.560: acting as a member — this tab
   window.hzImpCheck = function() {   // the flag, or (new tab / before the flag is set) the sign-in itself says so
     if (window.hzImpGet()) return Promise.resolve(true);
@@ -3442,7 +3442,7 @@ function mSettingsRender() {
     // 15.91 (Sam: "change … home screen order to plain home screen and remove the emoji in the section header" + "next to layout a change button and order with a change button")
     mSetCard('Home screen',
       line('Layout', hzHomeLayoutBtn(), hzHomeLayoutNote()) +
-      line('Order', (mSetFlow.order ? '' : '<button class="' + hzNsA().btn + '" onclick="mSetFlow.order=true;mSettingsRender()">Change</button>'), 'Grid view shows tiles 1–8, list view shows tiles 1–10; the rest are under More') +
+      line('Order', (mSetFlow.order ? '' : '<button class="' + hzNsA().btn + '" onclick="mSetFlow.order=true;mSettingsRender()">Change</button>'), 'Grid view shows tiles 1–8, list view shows tiles 1–9; the rest are under More') +
       (mCanDispatchNow() ? line('Show New Call tile', sw(mNewCallTileOn(), "mToggleNewCallTile()", "New Call tile"), 'Opens the New Call form') : '') +
       (mSetFlow.order ? mSetPreview(tiles) : '') +
       (!mSetFlow.order ? '' :
@@ -15010,8 +15010,8 @@ function mCloseAllSheets() {
   function hzUpdStatus() {
     var html = shown && newer(shown, mine)
       ? '<button type="button" class="hz-upd-new" onclick="hzUpdApply()">New version available (v' + shown + ') – tap to update</button>'
-      : (checkedOk ? '<span class="hz-upd-ok">You\'re running the latest version (v' + mine + ')</span>' : '<span class="hz-upd-wait">Checking for updates… (you have v' + mine + ')</span>');
-    document.querySelectorAll(".hz-upd-status").forEach(function (el) { el.innerHTML = html; });
+      : '';   // 27.5 (Sam: "a bit silly"): nothing under Check for update unless a new version is there; "you're on the latest" is a pop-up after a manual check
+    document.querySelectorAll(".hz-upd-status").forEach(function (el) { el.innerHTML = html; el.style.display = html ? "" : "none"; });
   }
   window.hzUpdStatus = hzUpdStatus;
   function check(force) {
@@ -15052,7 +15052,10 @@ function mCloseAllSheets() {
       var best = [a[0], a[1]].filter(function (v) { return v && newer(v, mine); }).sort(function (x, y) { return newer(x, y) ? -1 : 1; })[0];
       if (!best) spin(false);
       if (!best && a[0]) { checkedOk = Date.now(); hzUpdStatus(); }
-      if (best) go(best); else say("You're on the latest version (v" + mine + ")" + (a[0] ? "" : " – couldn't reach GitHub, try again in a minute"), !a[0]);
+      if (best) go(best);
+      else if (!a[0]) say("Couldn't reach GitHub – try again in a minute", true);
+      else if (typeof hzDialog === "function") hzDialog({ kind: "alert", msg: "You're running the latest version (v" + mine + ").", okText: "OK" });
+      else say("You're running the latest version (v" + mine + ")");
     });
   };
   document.addEventListener("click", function (e) {
@@ -16220,7 +16223,7 @@ function hzDvDrawNow() {
    reorder) every tile shows. The More tile has no data-sec, so the tile-order code never counts it.
    ═══════════════════════════════════════ */
 var HZ_HOME = { favs: 8, busy: false, t: null };
-function hzHomeFavN() { try { var l = document.body && document.body.classList.contains("hz-listview"); if (!l && typeof hzHomeLayoutGet === "function") l = hzHomeLayoutGet() === "list"; return l ? 10 : HZ_HOME.favs; } catch (e) { return HZ_HOME.favs; } }   // 12.287 (Sam): top 8
+function hzHomeFavN() { try { var l = document.body && document.body.classList.contains("hz-listview"); if (!l && typeof hzHomeLayoutGet === "function") l = hzHomeLayoutGet() === "list"; return l ? 9 : HZ_HOME.favs; } catch (e) { return HZ_HOME.favs; } }   // 12.287 (Sam): top 8
 function hzHomeGrid() { return document.getElementById("m-home-grid") || document.getElementById("home-btn-grid"); }
 function hzHomeOpen() { try { return localStorage.getItem("hzHomeMore") === "1"; } catch (e) { return false; } }
 function hzHomeToggle() { var o = !hzHomeOpen(); try { localStorage.setItem("hzHomeMore", o ? "1" : "0"); } catch (e) {} hzHomeLayout(); }
@@ -16242,7 +16245,7 @@ function hzHomeLayout() {
         : '<div class="btn-inner"><span class="btn-icon hz-more-ic">▾</span><span class="btn-label hz-more-lbl">More</span><span class="btn-sub hz-more-sub"></span></div>';
     }
     tiles.forEach(function(t) { t.classList.remove("hz-more-x"); });
-    var extra = vis.slice(hzHomeFavN()), open = hzHomeOpen();   // 27.5 (Sam): top 10 in list view, top 8 in grid
+    var extra = vis.slice(hzHomeFavN()), open = hzHomeOpen();   // 27.5 / 27.6 (Sam): top 9 in list view, top 8 in grid
     if (!extra.length) { if (more.parentNode) more.parentNode.removeChild(more); return; }
     extra.forEach(function(t) { t.classList.add("hz-more-x"); });
     // 12.143 (Sam): closed → "▾ More" right after the 6th favorite; open → "▴ Show less" under the last tile
@@ -21501,7 +21504,7 @@ function hzEqPickHtml() {
   var myRigs = mine.filter(function(t) { return t.kind === "rig"; });
   var comm = mine.filter(function(t) { return t.kind === "bag" && !t.unit && t.resp && t.resp.indexOf(me) !== -1; });   // 12.808
   var vbags = mine.filter(function(t) { return t.kind === "bag" && personal.indexOf(t) === -1 && comm.indexOf(t) === -1; });
-  var h = '<div class="hz-eq-note hz-eq-note-gold">Below are the bags that are assigned to you, and that you are responsible for maintaining.</div>';   // 19.6 (Sam)
+  var h = '<div class="hz-eq-note hz-eq-note-gold">Below are the bags that are assigned to you, and that you are responsible for maintaining. If you are a member of Logistics, additional items will be visible.</div>';   // 19.6 (Sam)
   // 12.809 (Sam: "once I assign a shul bag to that individual it should show up alongside his personal bags")
   var yours = personal.concat(comm);
   if (yours.length || hzEqIsResp(HZ_EQ.me)) h += '<div class="hz-eq-h">Your bag' + (yours.length > 1 ? 's' : '') + '</div>' + (yours.length ? yours.map(hzEqTargetRow).join("") : '<div class="hz-eq-empty">No personal jump bag is assigned to you yet — an admin assigns it in Admin ▸ Equipment Check.</div>');
@@ -26664,5 +26667,6 @@ document.addEventListener("input", function (e) { if (e.target && e.target.id ==
 <style id="hz-2704-css">/* 27.3 / 9.586 (Sam): Bag / Rig Check – item names and the "Need" line gold, section headers (AED, Jump Bag…) white; red / green states unchanged */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-item:not(.need) .w > b{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-item .w > small:not(.hz-eq-medst){color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important;opacity:1 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-sech > b{color:#fff !important;-webkit-text-fill-color:#fff !important}</style>
 <style id="hz-2706-css">/* 27.4 / 9.587 (Sam): Equipment Check – Present / Missing / Yes / No boxes gold until one is picked (then green / red as before) */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-pm:not(.on):not(.med):not(.cam){background:#000 !important;border:2px solid #d4a017 !important;color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-pm.on.ok{background:#34c759 !important;border-color:#34c759 !important;color:#000 !important;-webkit-text-fill-color:#000 !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-pm.on.miss{background:#c62828 !important;border-color:#c62828 !important;color:#fff !important;-webkit-text-fill-color:#fff !important}</style>
 <style id="hz-2707-css">/* 27.5 (Sam): each Equipment Check item box gold (red / green states unchanged) */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-item:not(.need):not(.ok):not(.miss){border:1px solid #d4a017 !important}</style>
+<style id="hz-2708-css">/* 27.6 / 9.589 (Sam): Equipment Check list – headers (Your bags, Logistics – ambulances…) white, bag / rig names gold */html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-h{color:#fff !important;-webkit-text-fill-color:#fff !important}html body:not(#hzA):not(#hzB):not(#hzC):not(#hzD):not(#hzE):not(#hzF):not(#hzG):not(#hzH):not(#hzI) .hz-eq-target .w > b{color:#d4a017 !important;-webkit-text-fill-color:#d4a017 !important}</style>
 </body>
 </html>
